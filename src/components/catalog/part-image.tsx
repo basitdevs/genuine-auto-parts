@@ -9,13 +9,15 @@ type Props = {
   sizes: string;
   className?: string;
   eager?: boolean;
+  /** "contain" shows the whole photo (product page); "cover" fills the frame (cards, thumbnails). */
+  fit?: "cover" | "contain";
 };
 
 /**
- * Product/vehicle image with a branded fallback. The eBay active-listings export has
- * no pictures, so many parts start image-less; the fallback keeps the grid consistent.
+ * Product/vehicle image with a branded fallback for parts without photos
+ * (eBay photos come from `npm run images:ebay`); the fallback keeps the grid consistent.
  */
-export function PartImage({ image, icon, sizes, className, eager = false }: Props) {
+export function PartImage({ image, icon, sizes, className, eager = false, fit = "cover" }: Props) {
   return (
     <div className={cn("relative aspect-[4/3] overflow-hidden bg-muted", className)}>
       {image ? (
@@ -25,7 +27,10 @@ export function PartImage({ image, icon, sizes, className, eager = false }: Prop
           fill
           sizes={sizes}
           loading={eager ? "eager" : "lazy"}
-          className="object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+          className={cn(
+            "transition-transform duration-500",
+            fit === "contain" ? "object-contain" : "object-cover group-hover:scale-[1.04]",
+          )}
         />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-muted to-secondary text-muted-foreground">

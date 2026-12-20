@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "import:ebay": "tsx scripts/import-ebay.ts",
+    "images:ebay": "tsx scripts/fetch-ebay-images.ts",
     "db:verify": "tsx scripts/verify-migrations.ts",
     "db:seed:generate": "tsx scripts/generate-seed.ts",
     "db:types": "supabase gen types typescript --linked > src/lib/supabase/database.types.ts",
