@@ -13,6 +13,7 @@ export const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground shadow-sm hover:bg-primary-strong",
         dark: "bg-inverse text-inverse-foreground hover:bg-inverse-3",
+        highlight: "bg-highlight text-highlight-foreground shadow-sm hover:bg-highlight-strong",
         outline: "border border-input bg-background hover:border-foreground/40 hover:bg-muted",
         "outline-inverse":
           "border border-inverse-foreground/25 text-inverse-foreground hover:border-inverse-foreground/60 hover:bg-inverse-foreground/5",

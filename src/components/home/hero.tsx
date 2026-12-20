@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ArrowRight, Wrench } from "lucide-react";
+import { ArrowRight, ShieldAlert, Wrench } from "lucide-react";
+import { siteConfig } from "@/config/site-config";
+import { partsHref } from "@/lib/search/params";
 import { HeroWheel } from "@/components/brand/hero-wheel";
 import { HeroMotion } from "@/components/motion/hero-motion";
 import { VehicleSearch } from "@/components/search/vehicle-search";
@@ -67,10 +69,15 @@ export async function Hero() {
             {home.heroText ||
               `${parts > 0 ? `${formatNumber(parts)} tested` : "Tested"} factory parts pulled from the vehicles we dismantle, inspected before they ship and backed by our parts warranty.`}
           </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row motion-safe:animate-fade-up [animation-delay:120ms]">
+          <div className="mt-8 grid gap-3 sm:flex sm:flex-wrap motion-safe:animate-fade-up [animation-delay:120ms]">
             <Button asChild size="lg">
               <Link href="/parts">
                 Shop all parts <ArrowRight aria-hidden />
+              </Link>
+            </Button>
+            <Button asChild size="lg" variant="highlight">
+              <Link href={partsHref({}, { category: siteConfig.shop.airbagsCategorySlug })}>
+                <ShieldAlert aria-hidden /> Shop airbags
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline-inverse">

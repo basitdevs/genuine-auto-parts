@@ -3,15 +3,17 @@ import { quoteShipping } from "@/content/shipping";
 import { getShippingConfig } from "@/lib/settings/server";
 import { getCartProducts, type CartProduct } from "@/lib/catalog/queries";
 import { conditionLabel } from "@/lib/format";
-import { cartCount, MAX_QTY, type CartLine } from "./cookie";
-import type { CartSnapshot, CartSnapshotLine } from "./types";
+import { cartCount, type CartLine } from "./cookie";
+import { isSellable, priceCart } from "./pricing";
+import type { CartSnapshot } from "./types";
 
-export const isSellable = (p: { status: string; quantity: number }) => p.status === "active" && p.quantity > 0;
+export { isSellable };
 
 const EMPTY: Omit<CartSnapshot, "count" | "error"> = {
   lines: [],
   units: 0,
   subtotal: 0,
+  warrantyTotal: 0,
   shipping: { kind: "unconfirmed" },
   unavailable: 0,
 };
@@ -27,46 +29,38 @@ export async function buildCartSnapshot(lines: CartLine[], products?: Map<string
   const map = products ?? (await getCartProducts(lines.map((l) => l.productId)));
   if (!map) return { ...EMPTY, count, error: "We couldn't reach our inventory. Your cart is saved, so please try again." };
 
-  const out: CartSnapshotLine[] = [];
-  for (const line of lines) {
-    const p = map.get(line.productId);
-    if (!p) continue;
-    const available = isSellable(p);
-    const maxQuantity = available ? Math.min(p.quantity, MAX_QTY) : 0;
-    out.push({
-      productId: p.id,
-      slug: p.slug,
-      title: p.title,
-      sku: p.sku,
-      price: p.price,
-      quantity: available ? Math.min(line.quantity, maxQuantity) : line.quantity,
-      maxQuantity,
-      conditionLabel: conditionLabel[p.condition],
-      image: p.image,
-      categoryIcon: p.categoryIcon,
-      available,
-      isFreight: p.isFreight,
-    });
-  }
-
-  const live = out.filter((l) => l.available);
-  const subtotal = live.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  const priced = priceCart(lines, map);
   const shippingConfig = await getShippingConfig();
+  // Shipping is quoted on the parts only (the warranty doesn't ship).
   const quote = quoteShipping(
-    live.map((l) => {
-      const p = map.get(l.productId);
-      return { weightLb: p?.weightLb ?? null, isFreight: l.isFreight, quantity: l.quantity, price: l.price };
-    }),
+    priced.live.map((l) => ({ weightLb: l.product.weightLb, isFreight: l.product.isFreight, quantity: l.quantity, price: l.product.price })),
     shippingConfig,
   );
 
   return {
-    lines: out,
+    lines: priced.lines.map((l) => ({
+      productId: l.product.id,
+      slug: l.product.slug,
+      title: l.product.title,
+      sku: l.product.sku,
+      price: l.product.price,
+      quantity: l.quantity,
+      maxQuantity: l.maxQuantity,
+      stock: l.available ? l.product.quantity : 0,
+      conditionLabel: conditionLabel[l.product.condition],
+      image: l.product.image,
+      categoryIcon: l.product.categoryIcon,
+      available: l.available,
+      isFreight: l.product.isFreight,
+      warranty: { id: l.warranty.id, label: l.warranty.label, days: l.warranty.days, unitPrice: l.warranty.unitPrice, included: l.warranty.included },
+      warrantyTotal: l.warrantyTotal,
+    })),
     count,
-    units: live.reduce((n, l) => n + l.quantity, 0),
-    subtotal,
+    units: priced.units,
+    subtotal: priced.subtotal,
+    warrantyTotal: priced.warrantyTotal,
     shipping: quote.kind === "quote" ? { kind: "quote", amount: quote.amount } : { kind: quote.kind },
-    unavailable: lines.length - live.length,
+    unavailable: lines.length - priced.live.length,
     error: null,
   };
 }

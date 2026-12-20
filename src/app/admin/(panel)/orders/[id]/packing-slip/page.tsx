@@ -17,7 +17,8 @@ async function Slip({ params }: { params: PageProps<"/admin/orders/[id]/packing-
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [orderRes, itemsRes, business] = await Promise.all([
     db.from("orders").select("*").eq("id", id).maybeSingle(),
-    db.from("order_items").select("sku, title, quantity, products(oem_part_number)").eq("order_id", id).order("id"),
+    // "*" so warranty columns (0700) show when present without breaking older databases.
+    db.from("order_items").select("*, products(oem_part_number)").eq("order_id", id).order("id"),
     getBusiness(),
   ]);
   const order = orderRes.data;
@@ -77,7 +78,14 @@ async function Slip({ params }: { params: PageProps<"/admin/orders/[id]/packing-
           {(itemsRes.data ?? []).map((i, n) => (
             <tr key={n} className="border-b border-black/20 align-top">
               <td className="py-2.5 pr-2 font-mono text-xs">{i.sku}</td>
-              <td className="py-2.5 pr-2">{i.title}</td>
+              <td className="py-2.5 pr-2">
+                {i.title}
+                {i.warranty_tier && i.warranty_tier !== "included" ? (
+                  <span className="block text-xs">
+                    Extended warranty: {i.warranty_label ?? i.warranty_tier} ({i.warranty_days} days)
+                  </span>
+                ) : null}
+              </td>
               <td className="py-2.5 pr-2 font-mono text-xs">{(i.products as unknown as { oem_part_number: string | null } | null)?.oem_part_number ?? ""}</td>
               <td className="py-2.5 text-right font-semibold">{i.quantity}</td>
               <td className="py-2.5 pl-4 text-center">☐</td>

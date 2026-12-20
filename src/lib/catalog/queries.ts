@@ -644,7 +644,20 @@ export async function getSimilarProducts(
   }
 }
 
-export type CartProduct = ProductCard & { sku: string; weightLb: number | null; isFreight: boolean };
+export type CartProduct = ProductCard & {
+  sku: string;
+  weightLb: number | null;
+  isFreight: boolean;
+  /** The part's category slug and its parent's (warranty eligibility). */
+  categorySlugs: string[];
+};
+
+type CartRow = CardRow & {
+  sku: string;
+  weight_lb: number | null;
+  is_freight: boolean;
+  category: { slug: string; parent: { slug: string } | null } | null;
+};
 
 /**
  * Cart lines, read fresh (no cache): price and stock must be current when the shopper
@@ -657,15 +670,21 @@ export async function getCartProducts(ids: string[]): Promise<Map<string, CartPr
   if (!db) return null;
   const { data, error } = await db
     .from("products")
-    .select(`${CARD_SELECT}, sku, weight_lb, is_freight`)
+    .select(`${CARD_SELECT}, sku, weight_lb, is_freight, category:categories(slug, parent:parent_id(slug))`)
     .in("id", ids)
-    .overrideTypes<(CardRow & { sku: string; weight_lb: number | null; is_freight: boolean })[], { merge: false }>();
+    .overrideTypes<CartRow[], { merge: false }>();
   if (error) {
     reportQueryError("cart products", error);
     return null;
   }
   for (const row of data ?? []) {
-    out.set(row.id, { ...toCard(row), sku: row.sku, weightLb: row.weight_lb === null ? null : Number(row.weight_lb), isFreight: row.is_freight });
+    out.set(row.id, {
+      ...toCard(row),
+      sku: row.sku,
+      weightLb: row.weight_lb === null ? null : Number(row.weight_lb),
+      isFreight: row.is_freight,
+      categorySlugs: [row.category?.slug, row.category?.parent?.slug].filter((s): s is string => Boolean(s)),
+    });
   }
   return out;
 }

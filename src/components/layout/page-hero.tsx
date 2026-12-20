@@ -1,12 +1,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { breadcrumbJsonLd, JsonLd } from "@/lib/seo/json-ld";
 
 type Crumb = { label: string; href?: string };
 
-/** Dark page header with breadcrumb, used by every inner page. */
+/** Dark page header with breadcrumb (+ matching BreadcrumbList JSON-LD), used by every inner page. */
 export function PageHero({ title, description, crumbs, children }: { title: string; description?: ReactNode; crumbs: Crumb[]; children?: ReactNode }) {
   return (
     <div className="relative overflow-hidden bg-inverse texture-tread text-inverse-foreground">
+      <JsonLd data={breadcrumbJsonLd(crumbs.map((c) => ({ name: c.label, href: c.href })))} />
       <div aria-hidden className="absolute inset-y-0 right-0 w-1/2 bg-[radial-gradient(ellipse_at_80%_20%,color-mix(in_srgb,var(--primary)_22%,transparent),transparent_60%)]" />
       <div className="relative mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14">
         <nav aria-label="Breadcrumb" className="text-xs text-inverse-muted">

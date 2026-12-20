@@ -4,6 +4,7 @@ import { BadgeCheck, MapPin, Phone, Truck, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { CartTrigger } from "@/components/cart/cart-trigger";
 import { isPlaceholder } from "@/content/business";
+import { telHref } from "@/lib/business/links";
 import { getBusiness } from "@/lib/settings/server";
 import { cartCount, readCart } from "@/lib/cart/cookie";
 import { getCategoryOptions, getFitmentYears } from "@/lib/catalog/queries";
@@ -37,7 +38,7 @@ export async function SiteHeader() {
             </li>
           </ul>
           {hasPhone ? (
-            <a href={`tel:${business.phone.replace(/[^+\d]/g, "")}`} className="inline-flex items-center gap-1.5 font-semibold text-inverse-foreground hover:text-inverse-accent">
+            <a href={telHref(business.phone)} className="inline-flex items-center gap-1.5 font-semibold text-inverse-foreground hover:text-inverse-accent">
               <Phone className="size-3.5" aria-hidden /> {business.phone}
             </a>
           ) : (

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Loader2, ShoppingCart } from "lucide-react";
 import { addToCartForm } from "@/app/(site)/cart/actions";
 import { Button } from "@/components/ui/button";
+import { maxOrderQuantity, needMoreHref, stockHint } from "@/lib/cart/limits";
 import { cn } from "@/lib/utils";
 import { useCart } from "./cart-provider";
 import { QuantityStepper } from "./quantity-stepper";
@@ -22,44 +23,83 @@ function useAddToCart(productId: string, initialInCart: boolean) {
 }
 
 /**
- * Product page buy button. When more than one unit is in stock, a quantity stepper sits
- * above it (the form uses `display: contents` so both slot into the buy-box grid).
+ * Product page buy box: a quantity row (stepper + stock hint) and the add button. The
+ * form uses `display: contents` so both slot into the buy-box grid. Quantity is capped at
+ * the stock (max MAX_QTY per order) minus what's already in the cart.
  */
 export function AddToCartButton({
   productId,
   title,
-  maxQuantity = 1,
+  sku,
+  stock = 1,
   inCart: initialInCart,
 }: {
   productId: string;
   title?: string;
-  maxQuantity?: number;
+  sku?: string;
+  /** Units in stock (uncapped). */
+  stock?: number;
   inCart: boolean;
 }) {
   const { inCart, inCartQty, pending, add, openCart } = useAddToCart(productId, initialInCart);
   const [quantity, setQuantity] = useState(1);
-  const remaining = Math.max(0, maxQuantity - inCartQty);
-  const multi = maxQuantity > 1;
+  const maxQuantity = Math.max(1, maxOrderQuantity(stock));
+  // Before the drawer has loaded, an in-cart part counts as at least one unit.
+  const held = inCart ? Math.max(1, inCartQty) : 0;
+  const remaining = Math.max(0, maxQuantity - held);
+  const qty = Math.min(quantity, Math.max(1, remaining));
 
-  // Single-unit part already in the cart, or every unit is: offer to view the cart.
-  if (inCart && (!multi || remaining === 0)) {
+  const hint = (
+    <span className="text-sm text-muted-foreground">
+      {held > 0 ? (
+        remaining > 0 ? (
+          <>
+            <span className="font-semibold text-foreground">{held} in your cart</span> · you can add {remaining} more
+          </>
+        ) : (
+          <>
+            <span className="font-semibold text-foreground">{held} in your cart</span> ·{" "}
+            {stock > held ? `${maxQuantity} per order max` : "that's all we have"}
+          </>
+        )
+      ) : (
+        stockHint(stock)
+      )}
+      {remaining <= 1 && sku ? (
+        <>
+          {" · "}
+          <Link href={needMoreHref(sku)} className="font-semibold text-primary hover:underline">
+            Need more? Ask us
+          </Link>
+        </>
+      ) : null}
+    </span>
+  );
+
+  // Every unit we can sell is already in the cart: offer to view (and edit) the cart.
+  if (inCart && remaining === 0) {
     return (
-      <Button asChild size="lg" variant="dark">
-        <Link
-          href="/cart"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-            e.preventDefault();
-            openCart();
-          }}
-        >
-          <Check aria-hidden /> In cart · View
-        </Link>
-      </Button>
+      <>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2">
+          <span className="text-sm font-semibold">Quantity</span>
+          <QuantityStepper value={held} max={held} onChange={() => {}} label="Quantity in your cart" size="lg" />
+          {hint}
+        </div>
+        <Button asChild size="lg" variant="dark">
+          <Link
+            href="/cart"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              openCart();
+            }}
+          >
+            <Check aria-hidden /> In cart · View
+          </Link>
+        </Button>
+      </>
     );
   }
-
-  const qty = Math.min(quantity, Math.max(1, remaining));
 
   return (
     <form
@@ -72,19 +112,11 @@ export function AddToCartButton({
     >
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="quantity" value={qty} />
-      {multi ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2">
-          <span className="text-sm font-semibold">Quantity</span>
-          <QuantityStepper value={qty} max={Math.max(1, remaining)} onChange={setQuantity} label="Quantity" size="lg" />
-          <span className="text-sm text-muted-foreground">
-            {inCartQty > 0 ? `${inCartQty} in your cart · ${remaining} more available` : `${maxQuantity} available`}
-          </span>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground sm:col-span-2">
-          <span className="font-semibold text-foreground">One-of-a-kind part</span> · 1 available
-        </p>
-      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2">
+        <span className="text-sm font-semibold">Quantity</span>
+        <QuantityStepper value={qty} max={Math.max(1, remaining)} onChange={setQuantity} label="Quantity" size="lg" />
+        {hint}
+      </div>
       <Button type="submit" size="lg" disabled={pending} className="w-full">
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <ShoppingCart aria-hidden />}
         {pending ? "Adding…" : qty > 1 ? `Add ${qty} to cart` : "Add to cart"}

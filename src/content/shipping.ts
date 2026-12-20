@@ -1,9 +1,11 @@
+import { siteConfig } from "@/config/site-config";
+
 /**
- * Shipping rules, kept as config so the client can choose a strategy without code changes.
+ * Shipping rules. The numbers live in src/config/site-config.ts.
  *
  * ⚠️ PENDING CLIENT DECISION: `confirmed: false` means the storefront shows
- *    "calculated at checkout" instead of quoting a price. Set the values, pick a
- *    strategy, then flip `confirmed` to true.
+ *    "confirmed by email" instead of quoting a price. Set the values, then flip
+ *    `confirmed` to true in the site config.
  *
  * Freight: products with `is_freight = true` (engines, transmissions, doors, bumpers…)
  * are never quoted automatically; they get a manual freight quote.
@@ -23,25 +25,20 @@ export type ShippingConfig = {
   handlingTime: string;
 };
 
+/** Values live in src/config/site-config.ts (shipping). */
+const s = siteConfig.shipping;
+const byWeight: Exclude<ShippingStrategy, { kind: "free_over_threshold" }> = {
+  kind: "weight",
+  defaultWeightLb: s.defaultWeightLb,
+  overMaxRate: s.overMaxRate,
+  tiers: s.weightTiers.map((t) => ({ ...t })),
+};
+
 export const shippingConfig: ShippingConfig = {
-  confirmed: false,
-  strategy: {
-    kind: "free_over_threshold",
-    threshold: 150,
-    below: {
-      kind: "weight",
-      defaultWeightLb: 5,
-      overMaxRate: 89,
-      tiers: [
-        { maxLb: 2, rate: 9.95 },
-        { maxLb: 10, rate: 14.95 },
-        { maxLb: 30, rate: 24.95 },
-        { maxLb: 70, rate: 49.95 },
-      ],
-    },
-  },
-  freightMessage: "Ships by freight. We'll contact you with a quote before charging.",
-  handlingTime: "1–2 business days",
+  confirmed: s.confirmed,
+  strategy: s.freeOverThreshold !== null ? { kind: "free_over_threshold", threshold: s.freeOverThreshold, below: byWeight } : byWeight,
+  freightMessage: s.freightMessage,
+  handlingTime: s.handlingTime,
 };
 
 export type ShippingItem = { weightLb: number | null; isFreight: boolean; quantity: number; price: number };

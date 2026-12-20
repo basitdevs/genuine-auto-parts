@@ -13,11 +13,17 @@ export type CartSnapshotLine = {
   quantity: number;
   /** Highest quantity the shopper can pick (stock, capped at MAX_QTY). */
   maxQuantity: number;
+  /** Units in stock (0 when sold). */
+  stock: number;
   conditionLabel: string;
   image: CardImage | null;
   categoryIcon: string | null;
   available: boolean;
   isFreight: boolean;
+  /** Selected warranty (server-computed). */
+  warranty: { id: string; label: string; days: number; unitPrice: number; included: boolean };
+  /** warranty.unitPrice × quantity. */
+  warrantyTotal: number;
 };
 
 export type CartShippingLine =
@@ -32,6 +38,8 @@ export type CartSnapshot = {
   /** Units that can actually be ordered. */
   units: number;
   subtotal: number;
+  /** Extended warranties on available parts. */
+  warrantyTotal: number;
   shipping: CartShippingLine;
   unavailable: number;
   /** Set when the inventory couldn't be read; the cookie is untouched. */

@@ -40,11 +40,14 @@ export async function getCustomer(): Promise<{ customer: Customer; db: Awaited<R
 }
 
 /**
- * Absolute origin for links in auth emails. Server Actions only run when the Origin
- * header matches the host (Next's CSRF check), so the header is trustworthy here;
- * Supabase additionally only redirects to URLs on its allow-list.
+ * Absolute origin for links in auth emails (confirm signup, reset password, invites).
+ * Always NEXT_PUBLIC_SITE_URL when it's set, so emails link to the canonical domain even
+ * when the action ran on a preview/Netlify URL. Without it (local dev), the request's own
+ * origin is used: Server Actions only run when Origin matches the host (Next's CSRF check),
+ * and Supabase only redirects to URLs on its allow-list.
  */
 export async function requestOrigin(): Promise<string> {
+  if (env.siteUrlConfigured) return env.siteUrl;
   const h = await headers();
   const origin = h.get("origin");
   if (origin && /^https?:\/\/[^/]+$/.test(origin)) return origin;

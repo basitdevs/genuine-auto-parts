@@ -123,7 +123,7 @@ export function BusinessEditor({ initial, customised }: { initial: SettingsValue
             <Text label="State" value={v.region} onChange={(x) => set("region", x)} error={e.region} />
             <Text label="ZIP" value={v.postalCode} onChange={(x) => set("postalCode", x)} error={e.postalCode} />
           </div>
-          <Text label="Google Maps link" value={v.googleMapsUrl} onChange={(x) => set("googleMapsUrl", x)} error={e.googleMapsUrl} type="url" />
+          <Text label="Google Maps link (optional, built from the address when empty)" value={v.googleMapsUrl} onChange={(x) => set("googleMapsUrl", x)} error={e.googleMapsUrl} type="url" />
           <div>
             <p className="mb-2 text-xs font-bold tracking-wider text-muted-foreground uppercase">Opening hours</p>
             <div className="grid gap-2">
@@ -178,7 +178,7 @@ export function PolicyNumbersEditor({ initial, customised }: { initial: Settings
     <SettingsForm settingKey="policies" value={v} customised={customised} description="Used everywhere the site mentions the warranty or return window (product pages, cart, FAQ, policies).">
       {(e) => (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Text label="Parts warranty (days)" value={String(v.warrantyDays)} onChange={(x) => setV({ ...v, warrantyDays: Number(x.replace(/\D/g, "") || 0) })} inputMode="numeric" error={e.warrantyDays} />
+          <Text label="Included parts warranty (days)" value={String(v.warrantyDays)} onChange={(x) => setV({ ...v, warrantyDays: Number(x.replace(/\D/g, "") || 0) })} inputMode="numeric" error={e.warrantyDays} />
           <Text label="Return window (days)" value={String(v.returnDays)} onChange={(x) => setV({ ...v, returnDays: Number(x.replace(/\D/g, "") || 0) })} inputMode="numeric" error={e.returnDays} />
         </div>
       )}

@@ -207,6 +207,63 @@ const CHECKS: Check[] = [
           select public.is_admin() as a, public.is_staff() as s`,
     expect: (r) => r[0].a === false && r[0].s === false,
   },
+  // ---------------------------------------------------------------- 0700 warranty
+  {
+    name: "0700: anon and signed-in users cannot call create_order_request_v2",
+    sql: `reset role; set role anon; select set_config('request.jwt.claim.role', 'anon', false), set_config('request.jwt.claim.sub', '', false);
+          do $$ begin perform public.create_order_request_v2(null, 'a@b.co', 'A', null, null, null, '[]'::jsonb); raise exception 'anon allowed';
+          exception when insufficient_privilege then null; end $$;
+          reset role; set role authenticated; select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+          do $$ begin perform public.create_order_request_v2(null, 'a@b.co', 'A', null, null, null, '[]'::jsonb); raise exception 'customer allowed';
+          exception when insufficient_privilege then null; end $$;
+          reset role; select 1 as ok`,
+    expect: (r) => r[0].ok === 1,
+  },
+  {
+    name: "0700: service role saves warranty tier, price, totals, expiry and the customer",
+    sql: `reset role; set role service_role; select set_config('request.jwt.claim.role', 'service_role', false), set_config('request.jwt.claim.sub', '', false);
+          select * from public.create_order_request_v2('00000000-0000-0000-0000-00000000000c', 'w@example.com', 'W', null, '85001', null,
+            (select jsonb_agg(x) from (
+               select jsonb_build_object('product_id', id, 'quantity', 1,
+                        'warranty_tier', case when rn = 1 then '1y' else 'included' end,
+                        'warranty_label', case when rn = 1 then '1-year' else 'Included 30-day' end,
+                        'warranty_days', case when rn = 1 then 365 else 30 end,
+                        'warranty_unit_price', case when rn = 1 then 20 else 0 end) as x
+                 from (select id, row_number() over (order by sku) as rn from products where status = 'active' order by sku limit 2) p) y));
+          reset role;
+          select o.customer_id::text as cust, o.subtotal::numeric as sub, o.warranty_total::numeric as wt, o.total::numeric as total,
+                 (select count(*)::int from order_items i where i.order_id = o.id and i.warranty_tier = '1y' and i.warranty_days = 365
+                    and i.warranty_total = 20 and i.warranty_expires_on is not null) as ext,
+                 (select count(*)::int from order_items i where i.order_id = o.id and i.warranty_tier = 'included' and i.warranty_unit_price = 0) as inc
+            from orders o where o.email = 'w@example.com'`,
+    expect: (r) =>
+      r[0].cust === "00000000-0000-0000-0000-00000000000c" && Number(r[0].wt) === 20 && Number(r[0].total) === Number(r[0].sub) + 20 && r[0].ext === 1 && r[0].inc === 1,
+  },
+  {
+    name: "0700: a price on the free included warranty is rejected",
+    sql: `reset role; set role service_role;
+          do $$ begin
+            perform public.create_order_request_v2(null, 't@example.com', 'T', null, null, null,
+              (select jsonb_agg(jsonb_build_object('product_id', id, 'quantity', 1, 'warranty_tier', 'included', 'warranty_days', 30, 'warranty_unit_price', 5))
+                 from (select id from products where status = 'active' order by sku limit 1) p));
+            raise exception 'tampered price allowed';
+          exception when invalid_parameter_value then null; end $$;
+          reset role; select count(*)::int as n from orders where email = 't@example.com'`,
+    expect: (r) => r[0].n === 0,
+  },
+  {
+    name: "0700: warranty expiry moves to ship date + days when the order ships",
+    sql: `reset role; update orders set shipped_at = '2027-01-10 12:00:00+00' where email = 'w@example.com';
+          select i.warranty_expires_on::text as exp from order_items i join orders o on o.id = i.order_id
+           where o.email = 'w@example.com' and i.warranty_tier = '1y'`,
+    expect: (r) => r[0].exp === "2028-01-10",
+  },
+  {
+    name: "0700: customer can read their own order's warranty",
+    sql: `reset role; set role authenticated; select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+          select (select count(*)::int from order_items where warranty_tier = '1y') as mine`,
+    expect: (r) => r[0].mine === 1,
+  },
 ];
 
 async function main() {

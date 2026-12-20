@@ -7,7 +7,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Info,
-  Loader2,
   Lock,
   PackageSearch,
   RotateCcw,
@@ -19,6 +18,7 @@ import {
 import { PartImage } from "@/components/catalog/part-image";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { needMoreHref, stockHint } from "@/lib/cart/limits";
 import type { CartSnapshot, CartSnapshotLine } from "@/lib/cart/types";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -146,28 +146,35 @@ function DrawerLine({ line }: { line: CartSnapshotLine }) {
           <Link href={href} onClick={closeCart} className="line-clamp-2 text-sm leading-snug font-semibold hover:text-primary">
             {line.title}
           </Link>
-          <p className="shrink-0 font-display text-lg leading-none font-bold tabular-nums">
-            {formatPrice(line.price * (line.available ? line.quantity : 1))}
-          </p>
+          <div className="shrink-0 text-right">
+            <p className="font-display text-lg leading-none font-bold tabular-nums">{formatPrice(line.price * (line.available ? line.quantity : 1))}</p>
+            {line.available && line.quantity > 1 ? (
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">{formatPrice(line.price)} each</p>
+            ) : null}
+          </div>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {line.conditionLabel}
           {line.isFreight ? " · Ships by freight" : ""}
         </p>
+        {line.available && !line.warranty.included ? (
+          <p className="mt-1 flex items-center gap-1 text-xs text-foreground">
+            <ShieldCheck className="size-3.5 text-primary" aria-hidden />
+            {line.warranty.label} extended warranty · <span className="tabular-nums">+{formatPrice(line.warrantyTotal)}</span>
+          </p>
+        ) : null}
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-3">
           {!line.available ? (
             <span className="rounded-sm bg-inverse px-2 py-0.5 text-[11px] font-bold tracking-wider text-inverse-foreground uppercase">Sold</span>
-          ) : line.maxQuantity > 1 ? (
+          ) : (
             <QuantityStepper
               value={line.quantity}
-              max={line.maxQuantity}
+              max={Math.max(1, line.maxQuantity)}
               onChange={(next) => setQuantity(line.productId, next)}
               busy={busy}
               label={`Quantity for ${line.title}`}
             />
-          ) : (
-            <span className="text-xs text-muted-foreground">Qty 1 · one of a kind</span>
           )}
           <button
             type="button"
@@ -176,10 +183,23 @@ function DrawerLine({ line }: { line: CartSnapshotLine }) {
             className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
             aria-label={`Remove ${line.title}`}
           >
-            {busy && line.maxQuantity <= 1 ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Trash2 className="size-3.5" aria-hidden />}
+            <Trash2 className="size-3.5" aria-hidden />
             Remove
           </button>
         </div>
+        {line.available ? (
+          <p className="mt-1.5 text-[11px] text-muted-foreground">
+            {line.quantity >= line.maxQuantity && line.stock > line.maxQuantity ? `Max ${line.maxQuantity} per order` : stockHint(line.stock)}
+            {line.quantity >= line.maxQuantity ? (
+              <>
+                {" · "}
+                <Link href={needMoreHref(line.sku)} onClick={closeCart} className="font-semibold text-primary hover:underline">
+                  Need more?
+                </Link>
+              </>
+            ) : null}
+          </p>
+        ) : null}
       </div>
     </li>
   );
@@ -208,6 +228,12 @@ function DrawerFooter({ cart, onClose, policies }: { cart: CartSnapshot; onClose
           <dt className="text-muted-foreground">Subtotal</dt>
           <dd className="font-semibold tabular-nums">{formatPrice(cart.subtotal)}</dd>
         </div>
+        {cart.warrantyTotal > 0 ? (
+          <div className="flex justify-between">
+            <dt className="text-muted-foreground">Extended warranty</dt>
+            <dd className="font-semibold tabular-nums">{formatPrice(cart.warrantyTotal)}</dd>
+          </div>
+        ) : null}
         <div className="flex justify-between">
           <dt className="text-muted-foreground">Shipping</dt>
           <dd className="font-medium">{shipping}</dd>
@@ -215,7 +241,7 @@ function DrawerFooter({ cart, onClose, policies }: { cart: CartSnapshot; onClose
         <div className="mt-1.5 flex items-baseline justify-between border-t pt-2.5">
           <dt className="font-semibold">Estimated total</dt>
           <dd className="font-display text-2xl font-bold tabular-nums">
-            {formatPrice(cart.subtotal + (cart.shipping.kind === "quote" ? cart.shipping.amount : 0))}
+            {formatPrice(cart.subtotal + cart.warrantyTotal + (cart.shipping.kind === "quote" ? cart.shipping.amount : 0))}
           </dd>
         </div>
       </dl>
@@ -242,7 +268,7 @@ function DrawerFooter({ cart, onClose, policies }: { cart: CartSnapshot; onClose
 
       <ul className="mt-4 flex items-center justify-center gap-4 text-[11px] font-medium text-muted-foreground">
         <li className="inline-flex items-center gap-1">
-          <ShieldCheck className="size-3.5 text-primary" aria-hidden /> {policies.warrantyDays}-day warranty
+          <ShieldCheck className="size-3.5 text-primary" aria-hidden /> {policies.warrantyDays}-day warranty included
         </li>
         <li className="inline-flex items-center gap-1">
           <RotateCcw className="size-3.5 text-primary" aria-hidden /> {policies.returnDays}-day returns

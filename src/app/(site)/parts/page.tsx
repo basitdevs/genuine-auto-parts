@@ -110,6 +110,8 @@ async function Results({ searchParams }: { searchParams: PageProps<"/parts">["se
             <ProductGrid
               products={result.products}
               eagerCount={4}
+              listName="Genuine OEM used auto parts"
+              startPosition={firstItem}
               empty={
                 <EmptyState
                   title="No parts match those filters"

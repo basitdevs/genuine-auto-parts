@@ -5,6 +5,7 @@ import { Logo } from "@/components/brand/logo";
 import { footerNav } from "@/config/site";
 import { isPlaceholder } from "@/content/business";
 import { getBusiness } from "@/lib/settings/server";
+import { dailySchedule, formatTime, telHref } from "@/lib/business/links";
 
 async function CopyrightYear() {
   "use cache";
@@ -27,17 +28,17 @@ export async function SiteFooter() {
           <ul className="mt-6 space-y-3 text-sm">
             <li className="flex items-start gap-3">
               <MapPin className="mt-0.5 size-4 shrink-0 text-inverse-accent" aria-hidden />
-              <a href={business.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-inverse-accent">
+              <a href={business.directionsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-inverse-accent">
                 {streetKnown ? `${address.street}, ` : ""}
                 {address.city}, {address.region}
                 {isPlaceholder(address.postalCode) ? "" : ` ${address.postalCode}`}
-                <span className="block text-xs text-inverse-muted">Open in Google Maps</span>
+                <span className="block text-xs text-inverse-muted">Get directions</span>
               </a>
             </li>
             {!isPlaceholder(business.phone) ? (
               <li className="flex items-center gap-3">
                 <Phone className="size-4 shrink-0 text-inverse-accent" aria-hidden />
-                <a href={`tel:${business.phone.replace(/[^+\d]/g, "")}`} className="hover:text-inverse-accent">
+                <a href={telHref(business.phone)} className="hover:text-inverse-accent">
                   {business.phone}
                 </a>
               </li>
@@ -56,9 +57,14 @@ export async function SiteFooter() {
                 <span>
                   {business.hours.map((h) => (
                     <span key={h.days} className="block">
-                      {h.days}: {h.opens}–{h.closes}
+                      {h.days}: {formatTime(h.opens)} – {formatTime(h.closes)}
                     </span>
                   ))}
+                  {business.hours.length && dailySchedule(business.hours).some((d) => d.closed) ? (
+                    <span className="block text-inverse-muted">
+                      {dailySchedule(business.hours).filter((d) => d.closed).map((d) => d.short).join(", ")}: Closed
+                    </span>
+                  ) : null}
                 </span>
               </li>
             ) : null}

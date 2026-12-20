@@ -12,14 +12,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { quoteShipping } from "@/content/shipping";
 import { getBusiness, getFlags, getShippingConfig } from "@/lib/settings/server";
 import { getCustomer } from "@/lib/auth/session";
-import { MAX_QTY, readCart } from "@/lib/cart/cookie";
-import { getCartProducts, type CartProduct } from "@/lib/catalog/queries";
+import { readCart } from "@/lib/cart/cookie";
+import { readLastOrder, type LastOrder } from "@/lib/cart/last-order";
+import { priceCart } from "@/lib/cart/pricing";
+import { getCartProducts } from "@/lib/catalog/queries";
 import { conditionLabel, formatPrice } from "@/lib/format";
+import { WarrantySelect } from "@/components/cart/warranty-select";
+import { includedWarrantyDays } from "@/lib/warranty/pricing";
 import { removeFromCart, removeUnavailable } from "./actions";
 
 export const metadata: Metadata = { title: "Your Cart", robots: { index: false } };
-
-type Line = { product: CartProduct; quantity: number; available: boolean };
 
 async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["searchParams"] }) {
   const [params, cart, session, business, shippingConfig, flags] = await Promise.all([searchParams, readCart(), getCustomer(), getBusiness(), getShippingConfig(), getFlags()]);
@@ -38,18 +40,11 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
     );
   }
 
-  const lines: Line[] = cart.flatMap((l) => {
-    const product = products.get(l.productId);
-    if (!product) return [];
-    const available = product.status === "active" && product.quantity > 0;
-    return [{ product, quantity: available ? Math.min(l.quantity, product.quantity) : l.quantity, available }];
-  });
-  const missing = cart.length - lines.length;
-  const live = lines.filter((l) => l.available);
+  // All money is computed on the server from database prices + the warranty config.
+  const { lines, live, missing, units, subtotal, warrantyTotal } = priceCart(cart, products);
   const unavailable = lines.length - live.length + missing;
-  const units = live.reduce((n, l) => n + l.quantity, 0);
-  const subtotal = live.reduce((sum, l) => sum + l.product.price * l.quantity, 0);
   const shipping = quoteShipping(live.map((l) => ({ weightLb: l.product.weightLb, isFreight: l.product.isFreight, quantity: l.quantity, price: l.product.price })), shippingConfig);
+  const partsAndWarranty = subtotal + warrantyTotal;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1.6fr_1fr] lg:items-start">
@@ -68,7 +63,7 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
         </div>
 
         <ul className="divide-y rounded-xl border bg-card">
-          {lines.map(({ product, quantity, available }) => (
+          {lines.map(({ product, quantity, available, maxQuantity, warranty, warrantyOptions, warrantyEligible }) => (
             <li key={product.id} className={available ? "p-4 sm:p-5" : "bg-muted/40 p-4 sm:p-5"}>
               <div className="flex gap-4">
                 <Link href={`/parts/${product.slug}`} className="w-24 shrink-0 sm:w-32">
@@ -79,7 +74,10 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
                     <Link href={`/parts/${product.slug}`} className="line-clamp-2 font-semibold hover:text-primary">
                       {product.title}
                     </Link>
-                    <p className="font-display text-xl font-bold tabular-nums">{formatPrice(product.price * (available ? quantity : 1))}</p>
+                    <div className="text-right">
+                      <p className="font-display text-xl font-bold tabular-nums">{formatPrice(product.price * (available ? quantity : 1))}</p>
+                      {available && quantity > 1 ? <p className="text-xs text-muted-foreground tabular-nums">{formatPrice(product.price)} each</p> : null}
+                    </div>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     SKU {product.sku}
@@ -90,13 +88,16 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
                     {product.isFreight ? <Badge variant="outline">Freight</Badge> : null}
                     {!available ? <Badge variant="dark">Sold</Badge> : null}
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <div className="mt-3 flex flex-wrap items-start justify-between gap-3 text-sm">
                     {available ? (
-                      product.quantity > 1 ? (
-                        <QuantitySelect productId={product.id} quantity={quantity} max={Math.min(product.quantity, MAX_QTY)} label={product.title} />
-                      ) : (
-                        <span className="text-muted-foreground">Qty 1 · one of a kind</span>
-                      )
+                      <QuantitySelect
+                        productId={product.id}
+                        quantity={quantity}
+                        max={Math.max(1, maxQuantity)}
+                        stock={product.quantity}
+                        sku={product.sku}
+                        label={product.title}
+                      />
                     ) : (
                       <Link href={`/parts/${product.slug}#similar-title`} className="font-semibold text-primary hover:underline">
                         This part sold. See similar parts →
@@ -109,8 +110,17 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
                       </button>
                     </form>
                   </div>
+                  {available && !(warrantyEligible && warrantyOptions.length > 1) ? (
+                    <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <ShieldCheck className="size-3.5 text-primary" aria-hidden /> {warranty.label} parts warranty included
+                    </p>
+                  ) : null}
                 </div>
               </div>
+              {/* Full card width so the four options fit on phones too */}
+              {available && warrantyEligible && warrantyOptions.length > 1 ? (
+                <WarrantySelect productId={product.id} title={product.title} options={warrantyOptions} selected={warranty.id} quantity={quantity} />
+              ) : null}
             </li>
           ))}
         </ul>
@@ -118,7 +128,7 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
 
         <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-3">
           <li className="flex items-center gap-2 rounded-lg border bg-card px-4 py-3">
-            <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden /> {business.policies.warrantyDays}-day warranty
+            <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden /> {business.policies.warrantyDays}-day warranty included
           </li>
           <li className="flex items-center gap-2 rounded-lg border bg-card px-4 py-3">
             <RotateCcw className="size-4 shrink-0 text-primary" aria-hidden /> {business.policies.returnDays}-day returns
@@ -137,6 +147,12 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
               <dt className="text-muted-foreground">Subtotal</dt>
               <dd className="font-semibold tabular-nums">{formatPrice(subtotal)}</dd>
             </div>
+            {warrantyTotal > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">Extended warranty</dt>
+                <dd className="font-semibold tabular-nums">{formatPrice(warrantyTotal)}</dd>
+              </div>
+            ) : null}
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Shipping</dt>
               <dd className="text-right font-semibold">
@@ -148,8 +164,8 @@ async function CartView({ searchParams }: { searchParams: PageProps<"/cart">["se
               <dd className="font-semibold">Where applicable</dd>
             </div>
             <div className="mt-2 flex items-baseline justify-between border-t pt-3">
-              <dt className="font-semibold">{shipping.kind === "quote" ? "Estimated total" : "Parts total"}</dt>
-              <dd className="font-display text-3xl font-bold tabular-nums">{formatPrice(subtotal + (shipping.kind === "quote" ? shipping.amount : 0))}</dd>
+              <dt className="font-semibold">{shipping.kind === "quote" ? "Estimated total" : warrantyTotal > 0 ? "Parts & warranty" : "Parts total"}</dt>
+              <dd className="font-display text-3xl font-bold tabular-nums">{formatPrice(partsAndWarranty + (shipping.kind === "quote" ? shipping.amount : 0))}</dd>
             </div>
           </dl>
           {shipping.kind === "freight" ? <p className="mt-3 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{shipping.message}</p> : null}
@@ -208,15 +224,18 @@ function EmptyCart() {
   );
 }
 
-function RequestSent({ email }: { email?: string }) {
+async function RequestSent({ email }: { email?: string }) {
+  const order = await readLastOrder();
   return (
     <div role="status" className="mx-auto max-w-xl rounded-xl border border-success/30 bg-card px-6 py-12 text-center shadow-sm">
       <CheckCircle2 className="mx-auto size-12 text-success" aria-hidden />
       <p className="mt-4 font-display text-3xl font-bold tracking-wide uppercase">Order request sent</p>
+      {order?.n ? <p className="mt-1 text-sm font-semibold">Order {order.n}</p> : null}
       <p className="mt-2 text-muted-foreground">
         Thanks! We&apos;ll check each part, confirm shipping and email {email ? <span className="font-semibold text-foreground">{email}</span> : "you"} a secure
         payment link, usually within one business day. Nothing has been charged.
       </p>
+      {order ? <OrderSummary order={order} /> : null}
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         <Button asChild>
           <Link href="/parts">Keep shopping</Link>
@@ -227,6 +246,53 @@ function RequestSent({ email }: { email?: string }) {
           </Button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** What was requested, including each part's warranty (from the confirmation cookie). */
+function OrderSummary({ order }: { order: LastOrder }) {
+  return (
+    <div className="mt-6 rounded-lg border text-left text-sm">
+      <ul className="divide-y">
+        {order.items.map((item, i) => (
+          <li key={i} className="px-4 py-3">
+            <div className="flex justify-between gap-4">
+              <span className="min-w-0">
+                <span className="line-clamp-2 font-medium">{item.t}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {formatPrice(item.p)} × {item.q}
+                </span>
+              </span>
+              <span className="shrink-0 font-semibold tabular-nums">{formatPrice(item.p * item.q)}</span>
+            </div>
+            <p className="mt-1 flex items-center justify-between gap-4 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                <ShieldCheck className="size-3.5 text-primary" aria-hidden />
+                {item.w ? `${item.w.l} extended warranty (${item.w.d} days)` : `${includedWarrantyDays}-day warranty included`}
+              </span>
+              {item.w ? <span className="tabular-nums">+{formatPrice(item.w.p * item.q)}</span> : null}
+            </p>
+          </li>
+        ))}
+        {order.more > 0 ? <li className="px-4 py-2 text-xs text-muted-foreground">+ {order.more} more</li> : null}
+      </ul>
+      <dl className="grid gap-1 border-t bg-muted/40 px-4 py-3">
+        <div className="flex justify-between">
+          <dt className="text-muted-foreground">Parts</dt>
+          <dd className="tabular-nums">{formatPrice(order.sub)}</dd>
+        </div>
+        {order.war > 0 ? (
+          <div className="flex justify-between">
+            <dt className="text-muted-foreground">Extended warranty</dt>
+            <dd className="tabular-nums">{formatPrice(order.war)}</dd>
+          </div>
+        ) : null}
+        <div className="flex justify-between font-semibold">
+          <dt>Total before shipping &amp; tax</dt>
+          <dd className="tabular-nums">{formatPrice(order.sub + order.war)}</dd>
+        </div>
+      </dl>
     </div>
   );
 }

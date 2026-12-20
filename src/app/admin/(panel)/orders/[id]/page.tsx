@@ -8,12 +8,32 @@ import { Button } from "@/components/ui/button";
 import { canAccess, requireArea } from "@/lib/admin/access";
 import { isMissingSchema } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/format";
-import type { OrderStatus } from "@/lib/supabase/database.types";
+import type { OrderItemRow, OrderStatus } from "@/lib/supabase/database.types";
+import { includedWarrantyDays } from "@/lib/warranty/pricing";
 import { DeleteOrderButton, DetailsForm, NoteForm, StatusControl, TrackingForm } from "./order-controls";
 
 export const metadata: Metadata = { title: "Order" };
 
 type Address = { line1?: string; line2?: string; city?: string; region?: string; postal_code?: string; name?: string };
+
+const dateOnly = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
+type WarrantyFields =Partial<Pick<OrderItemRow, "warranty_tier" | "warranty_label" | "warranty_days" | "warranty_unit_price" | "warranty_expires_on">>;
+
+/** Warranty on an order line (0700 columns; older orders show the included warranty). */
+function WarrantyLine({ item }: { item: WarrantyFields }) {
+  if (item.warranty_tier === undefined) return null; // migration 0700 not applied
+  const extended = item.warranty_tier !== "included";
+  const days = item.warranty_days || (extended ? 0 : includedWarrantyDays);
+  const label = item.warranty_label ?? (extended ? item.warranty_tier : `Included ${includedWarrantyDays}-day`);
+  return (
+    <p className={extended ? "mt-0.5 text-xs font-medium text-foreground" : "mt-0.5 text-xs text-muted-foreground"}>
+      Warranty: {label}
+      {extended ? " extended" : ""} ({days} days)
+      {item.warranty_expires_on ? ` · until ${dateOnly.format(new Date(`${item.warranty_expires_on}T00:00:00Z`))}` : ""}
+    </p>
+  );
+}
 
 const SOURCE_LABEL: Record<string, string> = { request: "Website order request", stripe: "Online payment", manual: "Created by staff", lead: "Converted from a lead" };
 
@@ -25,7 +45,8 @@ async function OrderView({ params }: { params: PageProps<"/admin/orders/[id]">["
 
   const [orderRes, itemsRes, eventsRes] = await Promise.all([
     db.from("orders").select("*").eq("id", id).is("deleted_at", null).maybeSingle(),
-    db.from("order_items").select("id, product_id, sku, title, unit_price, quantity, line_total, products(slug, status, quantity)").eq("order_id", id).order("id"),
+    // "*" so the page keeps working before migration 0700 adds the warranty columns.
+    db.from("order_items").select("*, products(slug, status, quantity)").eq("order_id", id).order("id"),
     db.from("order_events").select("*").eq("order_id", id).order("created_at", { ascending: false }),
   ]);
   if (orderRes.error && isMissingSchema(orderRes.error)) return <MigrationNotice what="orders" />;
@@ -78,9 +99,16 @@ async function OrderView({ params }: { params: PageProps<"/admin/orders/[id]">["
                         SKU {item.sku}
                         {product ? ` · now ${product.status}, ${product.quantity} in stock` : item.product_id ? "" : " · product deleted"}
                       </p>
+                      <WarrantyLine item={item} />
                     </div>
                     <span className="text-muted-foreground tabular-nums">{formatPrice(Number(item.unit_price))} × {item.quantity}</span>
                     <span className="w-24 text-right font-semibold tabular-nums">{formatPrice(Number(item.line_total))}</span>
+                    {Number(item.warranty_unit_price ?? 0) > 0 ? (
+                      <span className="w-full text-right text-xs text-muted-foreground tabular-nums">
+                        + warranty {formatPrice(Number(item.warranty_unit_price))} × {item.quantity} ={" "}
+                        <span className="font-semibold text-foreground">{formatPrice(Number(item.warranty_total ?? Number(item.warranty_unit_price) * item.quantity))}</span>
+                      </span>
+                    ) : null}
                   </li>
                 );
               })}
@@ -88,6 +116,7 @@ async function OrderView({ params }: { params: PageProps<"/admin/orders/[id]">["
             <dl className="grid gap-1.5 border-t bg-muted/30 px-5 py-4 text-sm">
               {([
                 ["Subtotal", Number(order.subtotal)],
+                ...(Number(order.warranty_total ?? 0) ? [["Extended warranty", Number(order.warranty_total)] as [string, number]] : []),
                 ["Shipping", Number(order.shipping_total)],
                 ["Tax", Number(order.tax_total)],
                 ...(Number(order.discount_total) ? [["Discount", -Number(order.discount_total)] as [string, number]] : []),

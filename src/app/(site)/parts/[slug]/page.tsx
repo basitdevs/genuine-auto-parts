@@ -9,14 +9,17 @@ import { ProductGrid, ProductGridSkeleton } from "@/components/catalog/product-g
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { shippingSummary } from "@/content/shipping";
+import { quoteShipping, shippingSummary } from "@/content/shipping";
 import { getBusiness, getFlags, getShippingConfig } from "@/lib/settings/server";
-import { MAX_QTY, readCart } from "@/lib/cart/cookie";
+import { readCart } from "@/lib/cart/cookie";
+import { stockBadge } from "@/lib/cart/limits";
 import { getProductBySlug, getProductSeo, getSimilarProducts, type ProductDetail } from "@/lib/catalog/queries";
-import { env } from "@/lib/env";
 import { conditionLabel, formatNumber, formatPrice, formatYearRange } from "@/lib/format";
 import { partsHref } from "@/lib/search/params";
-import { JsonLd } from "@/lib/seo/json-ld";
+import { breadcrumbJsonLd, JsonLd, productJsonLd } from "@/lib/seo/json-ld";
+import { isExtendedWarrantyEligible, warrantyOptions } from "@/lib/warranty/pricing";
+
+const listFormat = (items: string[]) => new Intl.ListFormat("en-US", { style: "long", type: "disjunction" }).format(items);
 
 export async function generateMetadata(props: PageProps<"/parts/[slug]">): Promise<Metadata> {
   const { slug } = await props.params;
@@ -60,6 +63,11 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
 
   const sold = product.status === "sold";
   const soldOut = sold || product.quantity === 0;
+  // "90-day, 180-day or 1-year" when this part can get an extended warranty.
+  const extendedTiers = isExtendedWarrantyEligible([product.category?.slug, product.category?.parent?.slug])
+    ? warrantyOptions(product.price, true).filter((o) => !o.included)
+    : [];
+  const extendedWarranty = extendedTiers.length ? listFormat(extendedTiers.map((o) => o.label)) : null;
   const fitments = groupFitments(product.fitments);
   const first = product.fitments.at(-1);
   const primaryFit = product.fitments.find((f) => f.makeSlug) ?? null;
@@ -79,29 +87,35 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
     ["Category", product.category?.name ?? null],
   ];
 
-  const productLd = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: product.title,
-    sku: product.sku,
-    mpn: product.oemPartNumber ?? undefined,
-    image: product.images.map((i) => i.src),
-    description: product.description ?? product.title,
-    brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
-    itemCondition: product.condition === "new" ? "https://schema.org/NewCondition" : product.condition === "remanufactured" ? "https://schema.org/RefurbishedCondition" : "https://schema.org/UsedCondition",
-    offers: {
-      "@type": "Offer",
-      url: `${env.siteUrl}/parts/${product.slug}`,
-      priceCurrency: "USD",
-      price: product.price.toFixed(2),
-      availability: soldOut ? "https://schema.org/SoldOut" : "https://schema.org/InStock",
-      seller: { "@id": `${env.siteUrl}/#store` },
+  const shippingQuote = quoteShipping(
+    [{ weightLb: product.weightLb, isFreight: product.isFreight, quantity: 1, price: product.price }],
+    shippingConfig,
+  );
+  const productLd = productJsonLd(
+    {
+      ...product,
+      conditionLabel: conditionLabel[product.condition],
+      soldOut,
+      fitments,
+      // The included warranty from the site config (the per-product column is legacy).
+      warrantyDays: business.policies.warrantyDays,
     },
-  };
+    {
+      returnDays: business.policies.returnDays,
+      showPrice: flags.showPrices,
+      shippingRate: shippingQuote.kind === "quote" ? shippingQuote.amount : null,
+    },
+  );
+  const breadcrumbLd = breadcrumbJsonLd([
+    { name: "Parts", href: "/parts" },
+    ...(product.category?.parent ? [{ name: product.category.parent.name, href: partsHref({}, { category: product.category.parent.slug }) }] : []),
+    { name: product.title },
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <JsonLd data={productLd} />
+      <JsonLd data={breadcrumbLd} />
       <nav aria-label="Breadcrumb" className="mb-6 text-xs text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-2">
           <li>
@@ -149,7 +163,7 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Badge variant={soldOut ? "dark" : "default"}>{soldOut ? "Sold out" : product.quantity === 1 ? "Only 1 left" : `${product.quantity} in stock`}</Badge>
+            <Badge variant={soldOut ? "dark" : "default"}>{soldOut ? "Sold out" : stockBadge(product.quantity)}</Badge>
             <Badge variant="outline">{conditionLabel[product.condition]}</Badge>
           </div>
           <h1 className="mt-4 font-display text-3xl leading-tight font-bold tracking-tight uppercase sm:text-4xl">{product.title}</h1>
@@ -176,8 +190,8 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
                   {sold ? "Sold" : "Sold out"}
                 </Button>
               ) : (
-                <Suspense fallback={<AddToCartButton productId={product.id} title={product.title} maxQuantity={Math.min(product.quantity, MAX_QTY)} inCart={false} />}>
-                  <CartButton productId={product.id} title={product.title} maxQuantity={Math.min(product.quantity, MAX_QTY)} />
+                <Suspense fallback={<AddToCartButton productId={product.id} title={product.title} sku={product.sku} stock={product.quantity} inCart={false} />}>
+                  <CartButton productId={product.id} title={product.title} sku={product.sku} stock={product.quantity} />
                 </Suspense>
               )}
               <Button asChild size="lg" variant="outline">
@@ -191,8 +205,17 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
                 <Truck className="size-4 text-primary" aria-hidden />
                 {shippingSummary({ weightLb: product.weightLb, isFreight: product.isFreight, quantity: 1, price: product.price }, shippingConfig)}
               </li>
-              <li className="flex items-center gap-2.5">
-                <ShieldCheck className="size-4 text-primary" aria-hidden /> {business.policies.warrantyDays}-day parts warranty
+              <li className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                <span>
+                  {business.policies.warrantyDays}-day parts warranty
+                  {!soldOut && extendedWarranty ? (
+                    <span className="block text-xs text-muted-foreground">
+                      Extended warranty available at checkout ({extendedWarranty}).{" "}
+                      <Link href="/policies/warranty#extended" className="underline underline-offset-2 hover:text-primary">Details</Link>
+                    </span>
+                  ) : null}
+                </span>
               </li>
               <li className="flex items-center gap-2.5">
                 <RotateCcw className="size-4 text-primary" aria-hidden /> {business.policies.returnDays}-day returns.{" "}
@@ -322,9 +345,9 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
 }
 
 /** Reads the cart cookie so the button shows "In cart" for parts already added. */
-async function CartButton({ productId, title, maxQuantity }: { productId: string; title: string; maxQuantity: number }) {
+async function CartButton({ productId, title, sku, stock }: { productId: string; title: string; sku: string; stock: number }) {
   const cart = await readCart();
-  return <AddToCartButton productId={productId} title={title} maxQuantity={maxQuantity} inCart={cart.some((l) => l.productId === productId)} />;
+  return <AddToCartButton productId={productId} title={title} sku={sku} stock={stock} inCart={cart.some((l) => l.productId === productId)} />;
 }
 
 async function SimilarParts({

@@ -58,7 +58,8 @@ export const BUSINESS_DEFAULTS: BusinessSettings = {
   region: businessFile.address.region,
   postalCode: real(businessFile.address.postalCode),
   hours: businessFile.hours.map((h) => ({ ...h, schemaDays: h.schemaDays as (typeof SCHEMA_DAYS)[number][] })),
-  googleMapsUrl: businessFile.googleMapsUrl,
+  // Empty = build the map link from the address (an admin value overrides "View on map" only).
+  googleMapsUrl: "",
   ratingValue: businessFile.rating?.value ?? null,
   googleReviewCount: businessFile.googleReviewCount,
   facebook: businessFile.social.facebook ?? "",

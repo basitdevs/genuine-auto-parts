@@ -8,6 +8,8 @@ import { PageHero } from "@/components/layout/page-hero";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RichText } from "@/components/content/rich-text";
 import { isPlaceholder } from "@/content/business";
+import { siteConfig } from "@/config/site-config";
+import { formatPrice } from "@/lib/format";
 import type { ShippingConfig } from "@/content/shipping";
 import { getBusiness, getSetting, getShippingConfig, type SiteBusiness } from "@/lib/settings/server";
 import { POLICY_SLUGS, type PolicySlug } from "@/config/policies";
@@ -22,6 +24,31 @@ const contactLine = (business: SiteBusiness) => (
     {!isPlaceholder(business.email) ? <> or email <a href={`mailto:${business.email}`}>{business.email}</a></> : null}.
   </>
 );
+
+/** Extended warranty tiers and prices, from the site config. Hidden when extended warranty is off. */
+function ExtendedWarranty() {
+  const tiers = siteConfig.warranty.extended.enabled ? siteConfig.warranty.extended.tiers : [];
+  if (tiers.length === 0) return null;
+  const eligible = siteConfig.warranty.extended.eligibleCategories;
+  return (
+    <>
+      <h2 id="extended">Optional extended warranty</h2>
+      <p>
+        Want longer coverage? Add an extended warranty to any {eligible === "all" ? "" : "eligible "}part when you check out. Pick it per part in your cart:
+      </p>
+      <ul>
+        {tiers.map((t) => (
+          <li key={t.id}>
+            <strong>{t.label}</strong> ({t.days} days):{" "}
+            {t.price.type === "flat"
+              ? `${formatPrice(t.price.amount)} per part`
+              : `${t.price.percent}% of the part price${t.price.min ? `, minimum ${formatPrice(t.price.min)}` : ""} per part`}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 const POLICIES: Record<PolicySlug, Policy> = {
   shipping: {
@@ -79,8 +106,11 @@ const POLICIES: Record<PolicySlug, Policy> = {
     description: "What our parts warranty covers, for how long, and how to make a claim.",
     body: ({ business }: Ctx) => (
       <>
-        <h2>{business.policies.warrantyDays}-day parts warranty</h2>
-        <p>Parts we sell are warranted to be free from defects that prevent normal operation for <strong>{business.policies.warrantyDays} days from the delivery date</strong>. If a covered part fails, we&apos;ll replace it with an equivalent part or refund the purchase price, at our option.</p>
+        <h2>{business.policies.warrantyDays}-day parts warranty, included</h2>
+        <p>Every part we sell includes a free warranty against defects that prevent normal operation for <strong>{business.policies.warrantyDays} days from the delivery date</strong>. If a covered part fails, we&apos;ll replace it with an equivalent part or refund the purchase price, at our option.</p>
+        <ExtendedWarranty />
+        <h2>What&apos;s covered by an extended warranty</h2>
+        <p>An extended warranty gives the same coverage as the included warranty, for longer. It applies per part and runs from the delivery date for the term you choose.</p>
         <h2>What&apos;s not covered</h2>
         <ul>
           <li>Labor, installation, towing, rental cars, fluids or other incidental and consequential costs.</li>

@@ -104,6 +104,7 @@ async function VehicleView({ params }: { params: PageProps<"/vehicles/[slug]">["
           </h2>
           <ProductGrid
             products={parts.products.slice(0, 12)}
+            listName={`Parts from ${name}`}
             empty={<EmptyState title="Parts are being listed" description="We list parts as we pull them. Request what you need and we'll check the vehicle." />}
           />
           {parts.total > 12 ? (

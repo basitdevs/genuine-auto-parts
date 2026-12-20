@@ -3,18 +3,24 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { MAX_LINES, MAX_QTY, readCart, writeCart } from "@/lib/cart/cookie";
+import { parseQuantity } from "@/lib/cart/limits";
+import { saveLastOrder } from "@/lib/cart/last-order";
+import { priceCart } from "@/lib/cart/pricing";
 import { buildCartSnapshot, isSellable as sellable } from "@/lib/cart/snapshot";
 import type { CartMutationResult, CartSnapshot } from "@/lib/cart/types";
 import { getCartProducts } from "@/lib/catalog/queries";
 import { formatPrice } from "@/lib/format";
 import { GENERIC_ERROR, handleLead } from "@/lib/forms/lead-pipeline";
 import { cartRequestSchema, toTextOrNull, type LeadActionState } from "@/lib/forms/schemas";
+import { createServiceClient } from "@/lib/supabase/admin";
 import { createPublicClient } from "@/lib/supabase/public";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { INCLUDED_WARRANTY_ID, isWarrantyId, warrantyName } from "@/lib/warranty/pricing";
 
 /**
- * Cart Server Actions. The cookie only holds product IDs + quantities; every action
- * re-reads stock from the database and clamps quantities to what's actually available.
+ * Cart Server Actions. The cookie only holds product IDs, quantities and warranty tier ids;
+ * every action re-reads stock and prices from the database and clamps quantities to what's
+ * actually available.
  *
  * Two flavours:
  * - Drawer actions (getCart, addCartItem, setCartItemQuantity, removeCartItem) are called
@@ -40,22 +46,31 @@ async function addLine(productId: string, quantity = 1): Promise<AddOutcome & { 
 
   const stock = Math.min(product.quantity, MAX_QTY);
   const existing = lines.find((l) => l.productId === productId);
+  let added: number;
   if (existing) {
     if (existing.quantity >= stock) {
       return {
         ok: true,
-        message: stock === 1 ? "Already in your cart (only one available)." : "You have all available units in your cart.",
+        message:
+          stock === 1
+            ? "Already in your cart (only one available)."
+            : product.quantity > MAX_QTY
+              ? `You have the maximum of ${MAX_QTY} in your cart.`
+              : "You have all available units in your cart.",
         changed: false,
         snapshot,
       };
     }
-    existing.quantity = Math.min(stock, existing.quantity + quantity);
+    const next = Math.min(stock, existing.quantity + quantity);
+    added = next - existing.quantity;
+    existing.quantity = next;
   } else {
     if (lines.length >= MAX_LINES) return fail(`Your cart is full (${MAX_LINES} parts). Send this cart first, then add more.`);
-    lines.push({ productId, quantity: Math.min(stock, quantity) });
+    added = Math.min(stock, quantity);
+    lines.push({ productId, quantity: added, warranty: INCLUDED_WARRANTY_ID });
   }
   await writeCart(lines);
-  return { ok: true, message: "Added to your cart.", changed: true, snapshot };
+  return { ok: true, message: added > 1 ? `Added ${added} to your cart.` : "Added to your cart.", changed: true, snapshot };
 }
 
 /** Current cart for the drawer (always fresh). */
@@ -114,11 +129,17 @@ export async function addToCartForm(formData: FormData): Promise<void> {
   redirect("/cart");
 }
 
+/**
+ * Cart page quantity form. `quantity` is the (possibly typed) value; the − / + buttons add
+ * `step` (-1 or 1). The result is kept within 1…MAX_QTY, then clamped to stock.
+ */
 export async function updateCartQuantity(formData: FormData): Promise<void> {
   const id = idSchema.safeParse(formData.get("productId"));
-  const qty = qtySchema.safeParse(formData.get("quantity"));
-  if (!id.success || !qty.success) return;
-  await setCartItemQuantity(id.data, qty.data);
+  const typed = parseQuantity(formData.get("quantity"));
+  if (!id.success || typed === null) return;
+  const step = formData.get("step");
+  const delta = step === "1" ? 1 : step === "-1" ? -1 : 0;
+  await setCartItemQuantity(id.data, Math.min(MAX_QTY, Math.max(1, typed + delta)));
 }
 
 export async function removeFromCart(formData: FormData): Promise<void> {
@@ -140,27 +161,56 @@ export async function removeUnavailable(): Promise<void> {
 }
 
 /**
- * Until Stripe checkout launches: send the cart as an order request. It becomes a real
- * order (status "new", source "request") through create_order_request(), which re-reads
- * prices and stock in the database and links the order to the signed-in customer. Staff
- * then confirm it in /admin/orders. Before migration 0600 it falls back to a
- * part_requests lead so no request is ever lost.
+ * Checkout warranty choice for one cart line (cart page form; works without JS).
+ * Only the tier id is stored: the price is always recomputed on the server.
+ */
+export async function updateCartWarranty(formData: FormData): Promise<void> {
+  const id = idSchema.safeParse(formData.get("productId"));
+  const tier = formData.get("warranty");
+  if (!id.success || typeof tier !== "string" || !isWarrantyId(tier)) return;
+  const lines = await readCart();
+  const line = lines.find((l) => l.productId === id.data);
+  if (!line || line.warranty === tier) return;
+  line.warranty = tier;
+  await writeCart(lines);
+}
+
+const missingFunction = (error: { code?: string; message: string } | null) =>
+  Boolean(error && /could not find the function|does not exist|PGRST202/i.test(`${error.code ?? ""} ${error.message}`));
+
+/**
+ * Until Stripe checkout launches: send the cart as an order request. Staff confirm it in
+ * /admin/orders and email a payment link.
+ *
+ * Money is computed here on the server (priceCart: database prices + warranty config) and
+ * saved through create_order_request_v2(), which only the service role can call; the
+ * database re-reads part prices and stock. Fallbacks so no request is ever lost:
+ *   no 0700 / no service key → create_order_request() (warranty choices go in the notes),
+ *   no 0600                  → a part_requests lead.
  */
 export async function submitCartRequest(_prev: LeadActionState, formData: FormData): Promise<LeadActionState> {
   const db = createPublicClient();
   if (!db) return { status: "error", message: GENERIC_ERROR };
 
-  const lines = await readCart();
-  const products = await getCartProducts(lines.map((l) => l.productId));
+  const cart = await readCart();
+  const products = await getCartProducts(cart.map((l) => l.productId));
   if (!products) return { status: "error", message: GENERIC_ERROR };
-  const items = lines.flatMap((l) => {
-    const p = products.get(l.productId);
-    return p && sellable(p) ? [{ product: p, quantity: Math.min(l.quantity, p.quantity) }] : [];
-  });
+  const priced = priceCart(cart, products);
+  const items = priced.live;
   if (items.length === 0) return { status: "error", message: "Your cart has no available parts. Add a part and try again." };
 
-  const subtotal = items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
-  const lineText = items.map((i) => `${i.product.sku} · ${i.product.title} · ${formatPrice(i.product.price)} × ${i.quantity}`);
+  const { subtotal, warrantyTotal } = priced;
+  const total = Math.round((subtotal + warrantyTotal) * 100) / 100;
+  const extended = items.filter((i) => !i.warranty.included);
+  const lineText = items.map((i) => {
+    const part = `${i.product.sku} · ${i.product.title} · ${formatPrice(i.product.price)} × ${i.quantity}`;
+    return i.warranty.included
+      ? `${part} · ${i.warranty.label} warranty included`
+      : `${part}\n   + ${warrantyName(i.warranty)} (${i.warranty.days} days) · ${formatPrice(i.warranty.unitPrice)} × ${i.quantity} = ${formatPrice(i.warrantyTotal)}`;
+  });
+  const warrantyNote = extended.length
+    ? `Extended warranty requested:\n${extended.map((i) => `- ${i.product.sku}: ${warrantyName(i.warranty)}, ${formatPrice(i.warranty.unitPrice)} × ${i.quantity}`).join("\n")}`
+    : "";
   const single = items.length === 1 ? items[0].product : null;
 
   const result = await handleLead(
@@ -168,40 +218,91 @@ export async function submitCartRequest(_prev: LeadActionState, formData: FormDa
     cartRequestSchema,
     formData,
     async (d) => {
-      // The visitor's own session (anon or signed in) so auth.uid() links the customer.
       const session = await createSupabaseServerClient();
-      const order = await session.rpc("create_order_request", {
-        p_email: d.email,
-        p_name: d.name,
-        p_phone: toTextOrNull(d.phone),
-        p_postal_code: toTextOrNull(d.postalCode),
-        p_notes: toTextOrNull(d.notes),
-        p_items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })),
-      });
-      let error: { message: string } | null = order.error;
-      let orderNumber: string | null = order.data?.[0]?.o_number ?? null;
-      const missingRpc = order.error && /could not find the function|does not exist|PGRST202/i.test(`${order.error.code ?? ""} ${order.error.message}`);
-      if (missingRpc) {
-        orderNumber = null;
-        const message = [
-          `Cart order request (${items.length} ${items.length === 1 ? "part" : "parts"}), subtotal ${formatPrice(subtotal)}:`,
-          ...lineText.map((t) => `- ${t}`),
-          d.postalCode ? `Ship to ZIP: ${d.postalCode}` : "",
-          d.notes ? `\nCustomer notes: ${d.notes}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n");
-        ({ error } = await db.from("part_requests").insert({
-          product_id: single?.id ?? null,
-          name: d.name,
-          email: d.email,
-          phone: toTextOrNull(d.phone),
-          part_name: `Cart order request (${items.length} ${items.length === 1 ? "part" : "parts"})`,
-          part_number: items.map((i) => i.product.sku).join(", ").slice(0, 500),
-          message,
-        }));
+      let error: { code?: string; message: string } | null = null;
+      let orderNumber: string | null = null;
+      let warrantySaved = false;
+
+      // 1. Orders with warranty (0700). The customer id comes from the verified session JWT.
+      const service = createServiceClient();
+      let useFallback = !service;
+      if (service) {
+        const { data: claims } = await session.auth.getClaims();
+        const order = await service.rpc("create_order_request_v2", {
+          p_customer_id: typeof claims?.claims?.sub === "string" ? claims.claims.sub : null,
+          p_email: d.email,
+          p_name: d.name,
+          p_phone: toTextOrNull(d.phone),
+          p_postal_code: toTextOrNull(d.postalCode),
+          p_notes: toTextOrNull(d.notes),
+          p_items: items.map((i) => ({
+            product_id: i.product.id,
+            quantity: i.quantity,
+            warranty_tier: i.warranty.id,
+            warranty_label: i.warranty.label,
+            warranty_days: i.warranty.days,
+            warranty_unit_price: i.warranty.unitPrice,
+          })),
+        });
+        error = order.error;
+        orderNumber = order.data?.[0]?.o_number ?? null;
+        warrantySaved = !order.error;
+        useFallback = missingFunction(order.error);
       }
-      if (!error) await writeCart([]);
+
+      // 2. Before 0700 (or without the service key): the visitor's own session, so auth.uid() links the customer.
+      if (useFallback) {
+        const notes = [toTextOrNull(d.notes), warrantyNote].filter(Boolean).join("\n\n") || null;
+        const order = await session.rpc("create_order_request", {
+          p_email: d.email,
+          p_name: d.name,
+          p_phone: toTextOrNull(d.phone),
+          p_postal_code: toTextOrNull(d.postalCode),
+          p_notes: notes,
+          p_items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })),
+        });
+        error = order.error;
+        orderNumber = order.data?.[0]?.o_number ?? null;
+
+        // 3. Before 0600: save it as a part request lead.
+        if (missingFunction(order.error)) {
+          orderNumber = null;
+          const message = [
+            `Cart order request (${items.length} ${items.length === 1 ? "part" : "parts"}), subtotal ${formatPrice(subtotal)}:`,
+            ...lineText.map((t) => `- ${t}`),
+            warrantyTotal > 0 ? `Extended warranty: ${formatPrice(warrantyTotal)} · Total: ${formatPrice(total)}` : "",
+            d.postalCode ? `Ship to ZIP: ${d.postalCode}` : "",
+            d.notes ? `\nCustomer notes: ${d.notes}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n");
+          ({ error } = await db.from("part_requests").insert({
+            product_id: single?.id ?? null,
+            name: d.name,
+            email: d.email,
+            phone: toTextOrNull(d.phone),
+            part_name: `Cart order request (${items.length} ${items.length === 1 ? "part" : "parts"})`,
+            part_number: items.map((i) => i.product.sku).join(", ").slice(0, 500),
+            message,
+          }));
+        }
+      }
+
+      if (!error) {
+        await writeCart([]);
+        await saveLastOrder({
+          n: orderNumber,
+          items: items.map((i) => ({
+            t: i.product.title,
+            q: i.quantity,
+            p: i.product.price,
+            w: i.warranty.included ? null : { l: i.warranty.label, d: i.warranty.days, p: i.warranty.unitPrice },
+          })),
+          more: 0,
+          sub: subtotal,
+          war: warrantyTotal,
+        });
+      }
       return {
         error,
         email: {
@@ -214,6 +315,12 @@ export async function submitCartRequest(_prev: LeadActionState, formData: FormDa
             ["Order", orderNumber ?? "Saved as a lead (run migration 0600 for orders)"],
             ["Parts", lineText.join("\n")],
             ["Subtotal", formatPrice(subtotal)],
+            ...(warrantyTotal > 0
+              ? ([
+                  ["Extended warranty", `${formatPrice(warrantyTotal)}${warrantySaved || !orderNumber ? "" : " (in order notes: run migration 0700 to save it on the order)"}`],
+                  ["Total before shipping & tax", formatPrice(total)],
+                ] as [string, string][])
+              : []),
             ["Ship to ZIP", d.postalCode],
           ],
           message: d.notes,

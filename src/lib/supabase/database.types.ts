@@ -249,6 +249,8 @@ export type OrderRow = {
   shipping_total: number;
   tax_total: number;
   discount_total: number;
+  /** Extended warranties (0700). */
+  warranty_total: number;
   total: number;
   shipping_address: Json | null;
   billing_address: Json | null;
@@ -279,6 +281,14 @@ export type OrderItemRow = {
   unit_price: number;
   quantity: number;
   line_total: number;
+  /** "included" or an extended tier id (0700). */
+  warranty_tier: string;
+  warranty_label: string | null;
+  warranty_days: number;
+  warranty_unit_price: number;
+  /** Generated: warranty_unit_price × quantity. */
+  warranty_total: number;
+  warranty_expires_on: string | null;
 };
 
 export type OrderEventKind = "created" | "status" | "note" | "tracking" | "email" | "payment";
@@ -402,7 +412,7 @@ export type Database = {
       orders: TableDef<OrderRow, "email", [
         { foreignKeyName: "orders_customer_id_fkey"; columns: ["customer_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
       ]>;
-      order_items: TableDef<Omit<OrderItemRow, "line_total"> & { line_total: number }, "order_id" | "sku" | "title" | "unit_price" | "quantity", [
+      order_items: TableDef<OrderItemRow, "order_id" | "sku" | "title" | "unit_price" | "quantity", [
         { foreignKeyName: "order_items_order_id_fkey"; columns: ["order_id"]; isOneToOne: false; referencedRelation: "orders"; referencedColumns: ["id"] },
         { foreignKeyName: "order_items_product_id_fkey"; columns: ["product_id"]; isOneToOne: false; referencedRelation: "products"; referencedColumns: ["id"] },
       ]>;
@@ -446,6 +456,19 @@ export type Database = {
       create_order_request: {
         Args: { p_email: string; p_name: string; p_phone: string | null; p_postal_code: string | null; p_notes: string | null; p_items: Json };
         Returns: { o_id: string; o_number: string; o_subtotal: number; o_items: number }[];
+      };
+      /** Service role only (0700). Items: { product_id, quantity, warranty_tier, warranty_label, warranty_days, warranty_unit_price }. */
+      create_order_request_v2: {
+        Args: {
+          p_customer_id: string | null;
+          p_email: string;
+          p_name: string;
+          p_phone: string | null;
+          p_postal_code: string | null;
+          p_notes: string | null;
+          p_items: Json;
+        };
+        Returns: { o_id: string; o_number: string; o_subtotal: number; o_warranty_total: number; o_total: number; o_items: number }[];
       };
     };
     Enums: {

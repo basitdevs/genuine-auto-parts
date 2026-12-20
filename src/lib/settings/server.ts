@@ -1,6 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { business as businessFile, type OpeningHours } from "@/content/business";
+import { googleReviewLinks, mapLinks } from "@/lib/business/links";
 import type { ShippingConfig } from "@/content/shipping";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -54,8 +55,13 @@ export type SiteBusiness = {
   email: string;
   address: { street: string; city: string; region: string; postalCode: string; country: string };
   geo: { latitude: number; longitude: number };
+  /** "View on Google Maps" link. */
   googleMapsUrl: string;
   googleMapsEmbedUrl: string;
+  directionsUrl: string;
+  /** Google review links; null = hidden (no Place ID configured yet). */
+  googleReviewsUrl: string | null;
+  googleWriteReviewUrl: string | null;
   hours: OpeningHours[];
   rating: { value: number; count: number } | null;
   googleReviewCount: number;
@@ -66,6 +72,10 @@ export type SiteBusiness = {
 /** Business details in the shape the storefront has always used (empty string = not set). */
 export async function getBusiness(): Promise<SiteBusiness> {
   const { business: b, policies } = await getSiteSettings();
+  const address = { street: b.street, city: b.city, region: b.region, postalCode: b.postalCode };
+  // Map links follow the (possibly admin-edited) address, so changing it updates them all.
+  const maps = mapLinks({ name: b.name, address, geo: businessFile.geo }, businessFile.google.placeId);
+  const reviews = googleReviewLinks(businessFile.google.placeId, businessFile.google.reviewShortUrl);
   return {
     name: b.name,
     shortName: businessFile.shortName,
@@ -77,8 +87,11 @@ export async function getBusiness(): Promise<SiteBusiness> {
     email: b.email,
     address: { street: b.street, city: b.city, region: b.region, postalCode: b.postalCode, country: businessFile.address.country },
     geo: businessFile.geo,
-    googleMapsUrl: b.googleMapsUrl || businessFile.googleMapsUrl,
-    googleMapsEmbedUrl: businessFile.googleMapsEmbedUrl,
+    googleMapsUrl: b.googleMapsUrl || maps.viewUrl,
+    googleMapsEmbedUrl: maps.embedUrl,
+    directionsUrl: maps.directionsUrl,
+    googleReviewsUrl: reviews.readUrl,
+    googleWriteReviewUrl: reviews.writeUrl,
     hours: b.hours,
     rating: b.ratingValue ? { value: b.ratingValue, count: b.googleReviewCount } : null,
     googleReviewCount: b.googleReviewCount,

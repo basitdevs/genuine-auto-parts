@@ -125,12 +125,14 @@ export async function updateOrderDetails(input: z.input<typeof detailsSchema>): 
   const parsed = detailsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const d = parsed.data;
-  const { data: order } = await auth.session.db.from("orders").select("subtotal, discount_total").eq("id", d.orderId).maybeSingle();
+  // "*" so this works before migration 0700 (warranty_total) too.
+  const { data: order } = await auth.session.db.from("orders").select("*").eq("id", d.orderId).maybeSingle();
   if (!order) return { ok: false, message: "Order not found." };
+  const warrantyTotal = Number(order.warranty_total ?? 0);
   const address = [d.line1, d.line2, d.city, d.region, d.postalCode].some(Boolean)
     ? { line1: d.line1, line2: d.line2, city: d.city, region: d.region, postal_code: d.postalCode, country: "US", name: d.customerName }
     : null;
-  const total = Math.round((Number(order.subtotal) + d.shippingTotal + d.taxTotal - Number(order.discount_total)) * 100) / 100;
+  const total = Math.round((Number(order.subtotal) + warrantyTotal + d.shippingTotal + d.taxTotal - Number(order.discount_total)) * 100) / 100;
   const { error } = await auth.session.db
     .from("orders")
     .update({

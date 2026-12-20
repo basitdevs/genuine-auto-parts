@@ -11,11 +11,10 @@ import { SETTINGS_TAG } from "@/lib/settings/server";
  */
 export async function POST(request: Request) {
   const secret = process.env.REVALIDATE_SECRET;
-  const provided = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  const ok =
-    Boolean(secret) &&
-    provided.length === secret!.length &&
-    timingSafeEqual(Buffer.from(provided), Buffer.from(secret!));
+  const provided = Buffer.from(request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "");
+  const expected = Buffer.from(secret ?? "");
+  // Compare byte lengths (timingSafeEqual throws on a mismatch, e.g. non-ASCII input).
+  const ok = expected.length > 0 && provided.length === expected.length && timingSafeEqual(provided, expected);
   if (!ok) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   revalidateTag(CATALOG_TAG, "max");

@@ -38,6 +38,11 @@
   --ring: var(--brand-red);
   --radius: 3px;
 
+  /* highlight (amber): secondary CTA on dark surfaces, e.g. "Shop airbags". Ink on amber = 12.6:1 */
+  --highlight: #fbbf24;
+  --highlight-strong: #f59e0b; /* hover */
+  --highlight-foreground: #0b0b0c;
+
   /* inverted (black) surfaces: header, hero, footer */
   --inverse: var(--brand-ink);
   --inverse-2: var(--brand-ink-2);
@@ -70,6 +75,9 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-highlight: var(--highlight);
+  --color-highlight-strong: var(--highlight-strong);
+  --color-highlight-foreground: var(--highlight-foreground);
 
   --color-inverse: var(--inverse);
   --color-inverse-2: var(--inverse-2);

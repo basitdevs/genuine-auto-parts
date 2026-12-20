@@ -3,7 +3,11 @@
  * and copied into Admin → Content → FAQ as the starting point for edits.
  * Numbers come from the live settings (warranty/returns/shipping/city).
  */
+import { siteConfig } from "@/config/site-config";
+
 export type FaqGroup = { group: string; items: { q: string; a: string }[] };
+
+const extendedWarrantyLabels = siteConfig.warranty.extended.enabled ? siteConfig.warranty.extended.tiers.map((t) => t.label) : [];
 
 export function builtInFaq(ctx: { warrantyDays: number; returnDays: number; handlingTime: string; city: string; region: string }): FaqGroup[] {
   const { warrantyDays, returnDays, handlingTime, city, region } = ctx;
@@ -49,7 +53,10 @@ export function builtInFaq(ctx: { warrantyDays: number; returnDays: number; hand
     {
       group: "Warranty & returns",
       items: [
-        { q: "Do your parts come with a warranty?", a: `Yes. Parts are covered by a ${warrantyDays}-day warranty against defects. Labor and installation costs are not covered. [Warranty details](/policies/warranty).` },
+        { q: "Do your parts come with a warranty?", a: `Yes. Every part includes a free ${warrantyDays}-day warranty against defects. Labor and installation costs are not covered. [Warranty details](/policies/warranty).` },
+        ...(extendedWarrantyLabels.length
+          ? [{ q: "Can I get a longer warranty?", a: `Yes. You can add a paid extended warranty (${extendedWarrantyLabels.join(", ")}) to each part in your cart at checkout. [Prices and details](/policies/warranty#extended).` }]
+          : []),
         { q: "Can I return a part?", a: `Most parts can be returned within ${returnDays} days of delivery in the condition you received them. [Start a return](/returns) and wait for instructions before shipping anything back.` },
       ],
     },

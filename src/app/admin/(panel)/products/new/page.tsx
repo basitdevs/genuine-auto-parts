@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { PageHeader, TableSkeleton } from "@/components/admin/ui";
+import { siteConfig } from "@/config/site-config";
 import { canAccess, requireArea } from "@/lib/admin/access";
 import { loadEditorRefs } from "../editor-data";
 import { ProductEditor, type EditorProduct } from "../product-editor";
@@ -18,7 +19,7 @@ const EMPTY: EditorProduct = {
   price: "",
   compare_at_price: "",
   quantity: "1",
-  warranty_days: "90",
+  warranty_days: String(siteConfig.warranty.includedDays),
   is_featured: false,
   oem_part_number: "",
   interchange_numbers: "",

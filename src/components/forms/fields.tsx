@@ -50,11 +50,16 @@ export const inputClass = fieldClass;
 export const textareaClass = cn(fieldClass, "h-auto min-h-32 py-2.5 leading-relaxed");
 export const selectClass = cn(fieldClass, "cursor-pointer");
 
-/** Honeypot + time trap. Must be rendered inside every lead form. */
+/**
+ * Honeypot + time trap. Must be rendered inside every lead form.
+ * The startedAt input deliberately has no value/defaultValue prop: for hidden inputs the value
+ * IS the default value, so React would reset it to "" on every re-render, and every real
+ * submission would then look like a bot (silently dropped). It's only written here, once.
+ */
 export function SpamFields() {
   const startedRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (startedRef.current) startedRef.current.value = String(Date.now());
+    if (startedRef.current && !startedRef.current.value) startedRef.current.value = String(Date.now());
   }, []);
   return (
     <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
@@ -62,7 +67,7 @@ export function SpamFields() {
         Website
         <input type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
       </label>
-      <input ref={startedRef} type="hidden" name="startedAt" defaultValue="" />
+      <input ref={startedRef} type="hidden" name="startedAt" />
     </div>
   );
 }

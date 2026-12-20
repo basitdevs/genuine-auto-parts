@@ -126,14 +126,32 @@ export async function Reviews() {
             </p>
           </div>
         </div>
-        <a
-          href={business.googleMapsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-semibold transition-colors hover:border-foreground/40 hover:bg-muted"
-        >
-          Read all on Google <ArrowUpRight className="size-4" aria-hidden />
-        </a>
+        {business.googleReviewsUrl || business.googleWriteReviewUrl ? (
+          <div className="flex flex-wrap gap-2">
+            {business.googleReviewsUrl ? (
+              <a
+                href={business.googleReviewsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-semibold transition-colors hover:border-foreground/40 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                See reviews on Google <ArrowUpRight className="size-4" aria-hidden />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            ) : null}
+            {business.googleWriteReviewUrl ? (
+              <a
+                href={business.googleWriteReviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-inverse px-4 text-sm font-semibold text-inverse-foreground transition-colors hover:bg-inverse-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Leave a review <ArrowUpRight className="size-4" aria-hidden />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Featured */}
