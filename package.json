@@ -18,6 +18,7 @@
     "db:demo-vehicles": "tsx scripts/seed-demo-vehicles.ts",
     "import:warnings": "tsx scripts/export-warnings.ts",
     "db:bench": "tsx scripts/bench-catalog.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
     "test:smoke": "tsx scripts/smoke-account.ts",
     "test:e2e": "playwright test"
   },

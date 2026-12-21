@@ -165,15 +165,18 @@ Photos are linked from eBay's image server (`i.ebayimg.com`) at full size, so th
 
 ## Admin panel
 
-1. Supabase → **Authentication → Users → Add user**. Enter an email and password and tick auto-confirm.
-2. Supabase → **SQL Editor**, run:
+1. Create the user (or promote an existing account):
 
-   ```sql
-   update public.profiles set role = 'admin' where email = 'you@example.com';
+   ```bash
+   npm run admin:create -- you@example.com          # admin
+   npm run admin:create -- you@example.com staff    # limited access
    ```
 
-   Use `'staff'` instead of `'admin'` for limited access.
-3. Sign in at **`/admin/login`**.
+   It asks for a password when the email has no account yet, and the account is confirmed straight away. It uses `SUPABASE_SERVICE_ROLE_KEY` from `.env.local`.
+
+   Or do it by hand: Supabase → **Authentication → Users → Add user** (tick auto-confirm), then in the **SQL Editor** run
+   `update public.profiles set role = 'admin' where email = 'you@example.com';`
+2. Sign in at **`/admin/login`**.
 
 | Page | Purpose |
 | --- | --- |
