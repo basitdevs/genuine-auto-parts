@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, Loader2, ShoppingCart } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, Loader2, ShoppingCart, Zap } from "lucide-react";
 import { addToCartForm } from "@/app/(site)/cart/actions";
 import { Button } from "@/components/ui/button";
 import { maxOrderQuantity, needMoreHref, stockHint } from "@/lib/cart/limits";
@@ -23,31 +24,51 @@ function useAddToCart(productId: string, initialInCart: boolean) {
 }
 
 /**
- * Product page buy box: a quantity row (stepper + stock hint) and the add button. The
- * form uses `display: contents` so both slot into the buy-box grid. Quantity is capped at
+ * Product page buy box: a quantity row (stepper + stock hint), "Add to cart" and "Buy now".
+ * The form uses `display: contents` so they slot into the buy-box grid. Quantity is capped at
  * the stock (max MAX_QTY per order) minus what's already in the cart.
+ *
+ * "Buy now" goes straight to /cart (checkout) instead of opening the drawer. It tops the cart
+ * up to the chosen quantity, so pressing it again never adds extra units.
  */
 export function AddToCartButton({
   productId,
   title,
   sku,
   stock = 1,
-  inCart: initialInCart,
+  inCartQty: initialInCartQty,
 }: {
   productId: string;
   title?: string;
   sku?: string;
   /** Units in stock (uncapped). */
   stock?: number;
-  inCart: boolean;
+  /** Units already in the cart when the page rendered. */
+  inCartQty: number;
 }) {
-  const { inCart, inCartQty, pending, add, openCart } = useAddToCart(productId, initialInCart);
+  const { inCart, inCartQty, pending, add, openCart } = useAddToCart(productId, initialInCartQty > 0);
+  const router = useRouter();
+  const [buying, setBuying] = useState(false);
+  const [navigating, startNavigation] = useTransition();
   const [quantity, setQuantity] = useState(1);
   const maxQuantity = Math.max(1, maxOrderQuantity(stock));
-  // Before the drawer has loaded, an in-cart part counts as at least one unit.
-  const held = inCart ? Math.max(1, inCartQty) : 0;
+  // Until the drawer has loaded, use the quantity the page was rendered with.
+  const held = inCart ? inCartQty || Math.max(1, initialInCartQty) : 0;
   const remaining = Math.max(0, maxQuantity - held);
   const qty = Math.min(quantity, Math.max(1, remaining));
+
+  const busy = pending || buying || navigating;
+
+  const buyNow = async () => {
+    if (busy) return;
+    if (qty > held) {
+      setBuying(true);
+      const ok = await add(productId, title, qty - held, { openOnSuccess: false });
+      setBuying(false);
+      if (!ok) return;
+    }
+    startNavigation(() => router.push("/cart"));
+  };
 
   const hint = (
     <span className="text-sm text-muted-foreground">
@@ -97,6 +118,11 @@ export function AddToCartButton({
             <Check aria-hidden /> In cart · View
           </Link>
         </Button>
+        <Button asChild size="lg">
+          <Link href="/cart">
+            <Zap aria-hidden /> Buy now
+          </Link>
+        </Button>
       </>
     );
   }
@@ -106,7 +132,7 @@ export function AddToCartButton({
       action={addToCartForm}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!pending) void add(productId, title, qty);
+        if (!busy) void add(productId, title, qty);
       }}
       className="contents"
     >
@@ -117,9 +143,24 @@ export function AddToCartButton({
         <QuantityStepper value={qty} max={Math.max(1, remaining)} onChange={setQuantity} label="Quantity" size="lg" />
         {hint}
       </div>
-      <Button type="submit" size="lg" disabled={pending} className="w-full">
-        {pending ? <Loader2 className="animate-spin" aria-hidden /> : <ShoppingCart aria-hidden />}
-        {pending ? "Adding…" : qty > 1 ? `Add ${qty} to cart` : "Add to cart"}
+      <Button type="submit" size="lg" disabled={busy} className="w-full">
+        {pending && !buying ? <Loader2 className="animate-spin" aria-hidden /> : <ShoppingCart aria-hidden />}
+        {pending && !buying ? "Adding…" : qty > 1 ? `Add ${qty} to cart` : "Add to cart"}
+      </Button>
+      {/* Without JS this submits the form too: the part is added and /cart opens. */}
+      <Button
+        type="submit"
+        size="lg"
+        variant="dark"
+        disabled={busy}
+        className="w-full"
+        onClick={(e) => {
+          e.preventDefault();
+          void buyNow();
+        }}
+      >
+        {buying || navigating ? <Loader2 className="animate-spin" aria-hidden /> : <Zap aria-hidden />}
+        Buy now
       </Button>
     </form>
   );

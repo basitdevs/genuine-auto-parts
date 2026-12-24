@@ -17,7 +17,8 @@ type CartContextValue = {
   pendingId: string | null;
   notice: CartNotice | null;
   dismissNotice: () => void;
-  add: (productId: string, title?: string, quantity?: number) => Promise<boolean>;
+  /** Adds a part and opens the drawer. With `openOnSuccess: false` it only opens to show an error. */
+  add: (productId: string, title?: string, quantity?: number, options?: { openOnSuccess?: boolean }) => Promise<boolean>;
   setQuantity: (productId: string, quantity: number) => Promise<void>;
   remove: (productId: string) => Promise<void>;
 };
@@ -84,7 +85,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const add = useCallback(
-    async (productId: string, title?: string, quantity = 1) => {
+    async (productId: string, title?: string, quantity = 1, { openOnSuccess = true } = {}) => {
       const result = await mutate(productId, () => addCartItem(productId, quantity));
       if (!result) {
         setNotice({ tone: "error", text: "Something went wrong. Please try again." });
@@ -93,7 +94,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       } else {
         setNotice({ tone: "error", text: result.message });
       }
-      setOpen(true);
+      if (openOnSuccess || !result?.ok) setOpen(true);
       return Boolean(result?.ok);
     },
     [mutate],

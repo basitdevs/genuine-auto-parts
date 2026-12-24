@@ -123,6 +123,8 @@ export const siteConfig = {
   policies: {
     /** Return window (days from delivery). TODO: confirm with client. */
     returnDays: 30,
+    /** Fee when the buyer changes their mind, or the part doesn't fit and we didn't verify the VIN. */
+    restockingFeePercent: 20,
   },
 
   warranty: {
@@ -160,7 +162,16 @@ export const siteConfig = {
     /** Assumed weight for parts without one. */
     defaultWeightLb: 5,
     handlingTime: "1–2 business days", // TODO: confirm with client
-    freightMessage: "Ships by freight. We'll contact you with a quote before charging.",
+    freightMessage: "Ships by freight to a business address. We'll contact you with a quote before charging.",
+    /**
+     * Parts treated as freight without ticking "Ships by freight" in the admin: complete engines
+     * and transmissions. The price floor leaves out the small parts (seals, gears, caps) that
+     * eBay sellers list in the same categories.
+     */
+    autoFreight: {
+      categories: ["engines-33615", "automatic-transmission-171115"] as string[],
+      minPrice: 300,
+    },
   },
 
   // --------------------------------------------------------------------------

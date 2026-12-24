@@ -7,8 +7,8 @@ import { siteConfig } from "@/config/site-config";
  *    "confirmed by email" instead of quoting a price. Set the values, then flip
  *    `confirmed` to true in the site config.
  *
- * Freight: products with `is_freight = true` (engines, transmissions, doors, bumpers…)
- * are never quoted automatically; they get a manual freight quote.
+ * Freight: products with `is_freight = true`, plus complete engines and transmissions
+ * (isFreightPart), are never quoted automatically; they get a manual freight quote.
  */
 export type WeightTier = { maxLb: number; rate: number };
 
@@ -40,6 +40,12 @@ export const shippingConfig: ShippingConfig = {
   freightMessage: s.freightMessage,
   handlingTime: s.handlingTime,
 };
+
+/** Marked as freight in the admin, or a complete engine/transmission (site config `autoFreight`). */
+export function isFreightPart(part: { isFreight: boolean; categorySlug: string | null | undefined; price: number }): boolean {
+  const { categories, minPrice } = s.autoFreight;
+  return part.isFreight || (Boolean(part.categorySlug) && categories.includes(part.categorySlug!) && part.price >= minPrice);
+}
 
 export type ShippingItem = { weightLb: number | null; isFreight: boolean; quantity: number; price: number };
 

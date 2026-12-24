@@ -1,8 +1,10 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { isFreightPart } from "@/content/shipping";
 import { createPublicClient } from "@/lib/supabase/public";
 import type { ProductRow, SearchFacets } from "@/lib/supabase/database.types";
 import { effectiveSort, PAGE_SIZE, type PartsSearch } from "@/lib/search/params";
+import { ebayListingUrl } from "./ebay";
 import { imageUrl, VEHICLE_BUCKET, type ImageSource } from "./images";
 import type { CatalogStats, CategoryTile, MakeTile, ProductCard, SearchResult, VehicleCard } from "./types";
 
@@ -447,6 +449,8 @@ export type ProductDetail = ProductCard & {
   isFreight: boolean;
   weightLb: number | null;
   listedAt: string | null;
+  /** This part's eBay listing, when it was imported from eBay. */
+  ebayUrl: string | null;
   images: { src: string; alt: string }[];
   category: { name: string; slug: string; parent: { name: string; slug: string } | null } | null;
   fitments: {
@@ -481,6 +485,7 @@ type DetailRow = CardRow & {
   is_freight: boolean;
   weight_lb: number | null;
   listed_at: string | null;
+  external_ids: unknown;
   category: { name: string; slug: string; icon: string | null; parent: { name: string; slug: string; icon: string | null } | null } | null;
   product_fitments: {
     year: number;
@@ -518,7 +523,7 @@ export async function getProductBySlug(slug: string): Promise<ProductDetail | nu
     const { data, error } = await db
       .from("products")
       .select(
-        `${CARD_SELECT}, sku, description, condition_notes, interchange_numbers, brand, warranty_days, is_freight, weight_lb, listed_at,
+        `${CARD_SELECT}, sku, description, condition_notes, interchange_numbers, brand, warranty_days, is_freight, weight_lb, listed_at, external_ids,
          category:category_id(name, slug, icon, parent:parent_id(name, slug, icon)),
          product_fitments(year, trim, engine, makes(name, slug), models(name, slug)),
          donor_vehicles(stock_number, slug, year, odometer, engine, transmission, vin, makes(name), models(name))`,
@@ -550,9 +555,10 @@ export async function getProductBySlug(slug: string): Promise<ProductDetail | nu
       interchangeNumbers: data.interchange_numbers ?? [],
       brand: data.brand,
       warrantyDays: data.warranty_days,
-      isFreight: data.is_freight,
+      isFreight: isFreightPart({ isFreight: data.is_freight, categorySlug: data.category?.slug, price: card.price }),
       weightLb: data.weight_lb === null ? null : Number(data.weight_lb),
       listedAt: data.listed_at,
+      ebayUrl: ebayListingUrl(data.external_ids),
       images,
       category: data.category
         ? {
@@ -678,11 +684,12 @@ export async function getCartProducts(ids: string[]): Promise<Map<string, CartPr
     return null;
   }
   for (const row of data ?? []) {
+    const card = toCard(row);
     out.set(row.id, {
-      ...toCard(row),
+      ...card,
       sku: row.sku,
       weightLb: row.weight_lb === null ? null : Number(row.weight_lb),
-      isFreight: row.is_freight,
+      isFreight: isFreightPart({ isFreight: row.is_freight, categorySlug: row.category?.slug, price: card.price }),
       categorySlugs: [row.category?.slug, row.category?.parent?.slug].filter((s): s is string => Boolean(s)),
     });
   }

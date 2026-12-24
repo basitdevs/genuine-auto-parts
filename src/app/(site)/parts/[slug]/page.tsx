@@ -2,13 +2,15 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BadgeCheck, CarFront, MessageSquareText, RotateCcw, SearchCheck, ShieldCheck, Truck } from "lucide-react";
+import { BadgeCheck, CarFront, ExternalLink, MessageSquareText, SearchCheck, ShieldCheck, Truck, Undo2 } from "lucide-react";
+import { EbayWordmark } from "@/components/brand/ebay-wordmark";
 import { AddToCartButton } from "@/components/cart/add-to-cart";
 import { ProductGallery } from "@/components/catalog/product-gallery";
 import { ProductGrid, ProductGridSkeleton } from "@/components/catalog/product-grid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { siteConfig } from "@/config/site-config";
 import { quoteShipping, shippingSummary } from "@/content/shipping";
 import { getBusiness, getFlags, getShippingConfig } from "@/lib/settings/server";
 import { readCart } from "@/lib/cart/cookie";
@@ -190,36 +192,55 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
                   {sold ? "Sold" : "Sold out"}
                 </Button>
               ) : (
-                <Suspense fallback={<AddToCartButton productId={product.id} title={product.title} sku={product.sku} stock={product.quantity} inCart={false} />}>
+                <Suspense fallback={<AddToCartButton productId={product.id} title={product.title} sku={product.sku} stock={product.quantity} inCartQty={0} />}>
                   <CartButton productId={product.id} title={product.title} sku={product.sku} stock={product.quantity} />
                 </Suspense>
               )}
-              <Button asChild size="lg" variant="outline">
+              <Button asChild size="lg" variant="outline" className={soldOut ? undefined : "sm:col-span-2"}>
                 <Link href={`/contact?topic=part-request&sku=${encodeURIComponent(product.sku)}`}>
                   <MessageSquareText aria-hidden /> Make an offer
                 </Link>
               </Button>
-            </div>
-            <ul className="mt-5 space-y-2.5 text-sm">
-              <li className="flex items-center gap-2.5">
-                <Truck className="size-4 text-primary" aria-hidden />
-                {shippingSummary({ weightLb: product.weightLb, isFreight: product.isFreight, quantity: 1, price: product.price }, shippingConfig)}
-              </li>
-              <li className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                <span>
-                  {business.policies.warrantyDays}-day parts warranty
-                  {!soldOut && extendedWarranty ? (
-                    <span className="block text-xs text-muted-foreground">
-                      Extended warranty available at checkout ({extendedWarranty}).{" "}
-                      <Link href="/policies/warranty#extended" className="underline underline-offset-2 hover:text-primary">Details</Link>
+              {product.ebayUrl && !soldOut ? (
+                <Button asChild size="lg" variant="outline" className="sm:col-span-2">
+                  <a href={product.ebayUrl} target="_blank" rel="noopener noreferrer">
+                    <span className="inline-flex items-baseline gap-1.5">
+                      Buy on <EbayWordmark />
                     </span>
-                  ) : null}
+                    <ExternalLink className="text-muted-foreground" aria-hidden />
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </a>
+                </Button>
+              ) : null}
+            </div>
+            <ul className="mt-5 space-y-3 border-t pt-5 text-sm leading-relaxed">
+              <li className="flex items-start gap-3">
+                <Truck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+                <span>
+                  <strong>Shipping:</strong>{" "}
+                  {shippingSummary({ weightLb: product.weightLb, isFreight: product.isFreight, quantity: 1, price: product.price }, shippingConfig)}{" "}
+                  <Link href="/policies/shipping" className="underline underline-offset-2 hover:text-primary">Shipping policy</Link>
                 </span>
               </li>
-              <li className="flex items-center gap-2.5">
-                <RotateCcw className="size-4 text-primary" aria-hidden /> {business.policies.returnDays}-day returns.{" "}
-                <Link href="/policies/returns" className="underline underline-offset-2 hover:text-primary">Details</Link>
+              <li className="flex items-start gap-3">
+                <Undo2 className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+                <span>
+                  <strong>Returns:</strong> {business.policies.returnDays}-day returns. You ship returns with your own label.{" "}
+                  {siteConfig.policies.restockingFeePercent}% restocking fee if you change your mind, or if the part doesn&apos;t fit and we didn&apos;t{" "}
+                  <Link href={`/contact?topic=fitment&sku=${encodeURIComponent(product.sku)}`} className="underline underline-offset-2 hover:text-primary">
+                    verify your VIN
+                  </Link>
+                  ; no fee when it&apos;s our error.{" "}
+                  <Link href="/policies/returns" className="underline underline-offset-2 hover:text-primary">Return policy</Link>
+                </span>
+              </li>
+              <li className="flex items-start gap-3">
+                <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+                <span>
+                  <strong>Warranty:</strong> {business.policies.warrantyDays}-day parts warranty included.
+                  {!soldOut && extendedWarranty ? <> Extended warranty available at checkout ({extendedWarranty}).</> : null}{" "}
+                  <Link href="/policies/warranty#extended" className="underline underline-offset-2 hover:text-primary">Warranty details</Link>
+                </span>
               </li>
             </ul>
           </div>
@@ -344,10 +365,10 @@ async function ProductView({ params }: { params: PageProps<"/parts/[slug]">["par
   );
 }
 
-/** Reads the cart cookie so the button shows "In cart" for parts already added. */
+/** Reads the cart cookie so the buttons know how many units are already in the cart. */
 async function CartButton({ productId, title, sku, stock }: { productId: string; title: string; sku: string; stock: number }) {
   const cart = await readCart();
-  return <AddToCartButton productId={productId} title={title} sku={sku} stock={stock} inCart={cart.some((l) => l.productId === productId)} />;
+  return <AddToCartButton productId={productId} title={title} sku={sku} stock={stock} inCartQty={cart.find((l) => l.productId === productId)?.quantity ?? 0} />;
 }
 
 async function SimilarParts({
